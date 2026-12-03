@@ -412,15 +412,11 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     // MARK: Markdown preview
 
-    /// .md and friends: the preview toggle only applies to Markdown files.
-    private var isMarkdown: Bool {
-        ["md", "markdown", "mdown", "mkd", "mkdn"].contains(fileURL?.pathExtension.lowercased() ?? "")
-    }
-
-    /// Shows or hides the preview beside the text, to match the setting and the file type.
+    /// Shows or hides the preview beside the text, to match the setting. Any file can be
+    /// previewed; text without Markdown in it just shows as plain paragraphs.
     private func applyPreview() {
         guard let split else { return }
-        let show = Settings.markdownPreview && isMarkdown
+        let show = Settings.markdownPreview
         if show, preview == nil {
             let pane = MarkdownPreview(frame: NSRect(x: 0, y: 0, width: split.bounds.width / 2, height: split.bounds.height))
             pane.isHidden = true            // shown just below, which also sets the divider
@@ -439,7 +435,12 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     private func renderPreview() {
         guard let preview, !preview.isHidden, let tv = textView else { return }
-        preview.show(MarkdownHTML.render(tv.string, baseURL: fileURL?.deletingLastPathComponent()))
+        let folder = fileURL?.deletingLastPathComponent()
+        if ["html", "htm", "xhtml"].contains(fileURL?.pathExtension.lowercased() ?? "") {
+            preview.showPage(tv.string, folder: folder)
+        } else {
+            preview.show(MarkdownHTML.render(tv.string, baseURL: folder))
+        }
     }
 
     /// While typing, redraw the preview after a short pause rather than on every key.
@@ -451,9 +452,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    /// Save As can turn a .txt into a .md (or back).
+    /// Save As can change the kind of preview (Markdown or HTML page).
     override var fileURL: URL? {
-        didSet { DispatchQueue.main.async { [weak self] in self?.applyPreview() } }
+        didSet { DispatchQueue.main.async { [weak self] in self?.renderPreview() } }
     }
 
     /// For the snapshot test aid: the preview's picture and where it sits in the window.
@@ -559,7 +560,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
         if menuItem.action == #selector(toggleMarkdownPreview(_:)) {
             menuItem.state = Settings.markdownPreview ? .on : .off
-            return isMarkdown
+            return true
         }
         if menuItem.action == #selector(toggleStatusBar(_:)) {
             menuItem.state = Settings.statusBar ? .on : .off

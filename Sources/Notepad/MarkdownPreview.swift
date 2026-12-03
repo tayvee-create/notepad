@@ -122,30 +122,90 @@ enum MarkdownHTML {
     private static func attr(_ s: String) -> String { escape(s).replacingOccurrences(of: "\"", with: "&quot;") }
 }
 
-/// The preview pane: a web view that loads its page once, then swaps in new HTML as you type
-/// (so it keeps its scroll position). Links open in your browser.
+/// The preview pane. Two kinds of preview share one web view:
+/// - Markdown (and any other text): our own page loads once, then the rendered HTML is swapped in
+///   as you type, so it keeps its scroll position.
+/// - HTML files: the file's own page, loaded as a browser would (its stylesheets and pictures come
+///   from the file's folder), reloaded as you type with the scroll position put back.
+/// Page scripts are off in both. Links open in your browser.
 final class MarkdownPreview: NSView, WKNavigationDelegate {
     private let web: WKWebView
-    private var loaded = false
-    private var pending: String?
+    private enum Mode { case markdown, page }
+    private var mode: Mode?             // what's loaded (nil while loading)
+    private var pending: String?        // Markdown HTML waiting for our page to finish loading
+    private var restoreScroll: Double?  // where to scroll an HTML page back to once reloaded
+    private var loadingOurPage = false
+    private var pageFolder: URL?        // the HTML file's folder (its links and pictures are relative to it)
+    /// HTML pages are loaded from a private temporary file: a web view only reads local
+    /// stylesheets and pictures for pages that come from a file.
+    private lazy var pageFile = Self.tempFolder.appendingPathComponent("\(UUID().uuidString).html")
+
+    /// One folder for those files, emptied the first time a preview opens (left over from last time).
+    private static let tempFolder: URL = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NotepadPreview")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    deinit { try? FileManager.default.removeItem(at: pageFile) }
 
     override init(frame: NSRect) {
-        web = WKWebView(frame: NSRect(origin: .zero, size: frame.size))
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false   // ours still runs
+        web = WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: config)
         super.init(frame: frame)
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")      // the page paints its own background
         addSubview(web)
-        web.loadHTMLString(Self.page, baseURL: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Show rendered Markdown (the body of our own page).
     func show(_ html: String) {
-        guard loaded else { pending = html; return }
+        guard mode == .markdown else {
+            pending = html
+            if !loadingOurPage {
+                loadingOurPage = true
+                mode = nil
+                web.loadHTMLString(Self.page, baseURL: nil)
+            }
+            return
+        }
         let data = try? JSONSerialization.data(withJSONObject: html, options: .fragmentsAllowed)
         let json = data.flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
         web.evaluateJavaScript("document.getElementById('content').innerHTML = \(json);")
+    }
+
+    /// Show a whole HTML page as a browser would; `folder` is where its own files live.
+    func showPage(_ html: String, folder: URL?) {
+        pending = nil
+        pageFolder = folder
+        let load = { [weak self] in
+            guard let self else { return }
+            self.mode = nil
+            self.loadingOurPage = false
+            guard let folder, (try? Self.withBase(html, folder).write(to: self.pageFile, atomically: true, encoding: .utf8)) != nil
+            else { self.web.loadHTMLString(html, baseURL: folder); return }   // Untitled: nothing local to load
+            self.web.loadFileURL(self.pageFile, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+        }
+        guard mode == .page else { restoreScroll = nil; load(); return }
+        web.evaluateJavaScript("window.scrollY") { [weak self] y, _ in
+            self?.restoreScroll = y as? Double
+            load()
+        }
+    }
+
+    /// Points the page's relative links at its real folder, unless it already sets a <base>.
+    private static func withBase(_ html: String, _ folder: URL) -> String {
+        guard html.range(of: "<base", options: .caseInsensitive) == nil else { return html }
+        let tag = "<base href=\"\(folder.absoluteString.replacingOccurrences(of: "\"", with: "%22"))\">"
+        if let head = html.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
+            return html.replacingCharacters(in: head, with: html[head] + tag)
+        }
+        return tag + html
     }
 
     /// For the snapshot test aid: what the page looks like now.
@@ -154,14 +214,26 @@ final class MarkdownPreview: NSView, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loaded = true
-        if let html = pending { pending = nil; show(html) }
+        if loadingOurPage {
+            loadingOurPage = false
+            mode = .markdown
+            if let html = pending { pending = nil; show(html) }
+        } else {
+            mode = .page
+            if let y = restoreScroll { web.evaluateJavaScript("window.scrollTo(0, \(y))") }
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if action.navigationType == .linkActivated, let url = action.request.url {
-            if url.scheme == "about" {          // #heading links within the page
+            // #section links within the page stay here; everything else opens in the browser.
+            var bare = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            bare?.fragment = nil
+            var here = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+            here?.fragment = nil
+            let folderPage = pageFolder.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.url }
+            if url.fragment != nil, url.scheme == "about" || bare?.url == here?.url || bare?.url == folderPage {
                 decisionHandler(.allow)
             } else {
                 NSWorkspace.shared.open(url)
