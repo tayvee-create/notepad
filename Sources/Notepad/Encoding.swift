@@ -9,20 +9,22 @@ enum TextEncoding: String, CaseIterable {
     case ansi = "ANSI"
 
     /// Works out the encoding from a byte-order mark, else UTF-8, else ANSI (Windows-1252).
-    static func decode(_ data: Data) -> (String, TextEncoding) {
+    /// nil when a byte-order mark promises an encoding the rest of the file doesn't match.
+    static func decode(_ data: Data) -> (String, TextEncoding)? {
         let b = [UInt8](data.prefix(3))
         if b.count >= 3, b[0] == 0xEF, b[1] == 0xBB, b[2] == 0xBF {
-            return (String(decoding: data.dropFirst(3), as: UTF8.self), .utf8BOM)
+            return String(data: Data(data.dropFirst(3)), encoding: .utf8).map { ($0, .utf8BOM) }
         }
-        if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE {
-            return (String(data: Data(data.dropFirst(2)), encoding: .utf16LittleEndian) ?? "", .utf16LE)
-        }
-        if b.count >= 2, b[0] == 0xFE, b[1] == 0xFF {
-            return (String(data: Data(data.dropFirst(2)), encoding: .utf16BigEndian) ?? "", .utf16BE)
-        }
+        if b.count >= 2, b[0] == 0xFF, b[1] == 0xFE { return utf16(data, .utf16LittleEndian, .utf16LE) }
+        if b.count >= 2, b[0] == 0xFE, b[1] == 0xFF { return utf16(data, .utf16BigEndian, .utf16BE) }
         if let s = String(data: data, encoding: .utf8) { return (s, .utf8) }
-        if let s = String(data: data, encoding: .windowsCP1252) { return (s, .ansi) }
-        return (String(decoding: data, as: UTF8.self), .utf8)
+        return (ANSI.decode(data), .ansi)   // every byte has an ANSI meaning, so this can't fail
+    }
+
+    /// The text after a UTF-16 byte-order mark, or nil if it isn't valid UTF-16.
+    private static func utf16(_ data: Data, _ enc: String.Encoding, _ label: TextEncoding) -> (String, TextEncoding)? {
+        guard data.count % 2 == 0 else { return nil }   // Foundation would quietly drop the odd byte
+        return String(data: Data(data.dropFirst(2)), encoding: enc).map { ($0, label) }
     }
 
     /// nil when the text has characters this encoding can't hold (only possible for ANSI).
@@ -32,8 +34,47 @@ enum TextEncoding: String, CaseIterable {
         case .utf8BOM: return Data([0xEF, 0xBB, 0xBF]) + Data(s.utf8)
         case .utf16LE: return s.data(using: .utf16LittleEndian).map { Data([0xFF, 0xFE]) + $0 }
         case .utf16BE: return s.data(using: .utf16BigEndian).map { Data([0xFE, 0xFF]) + $0 }
-        case .ansi: return s.data(using: .windowsCP1252, allowLossyConversion: false)
+        case .ansi: return ANSI.encode(s)
         }
+    }
+}
+
+/// Windows-1252 done by hand, as Windows does it: the five bytes the code page leaves
+/// undefined (81, 8D, 8F, 90, 9D) map to the matching control characters, so every byte
+/// reads in and saves back out unchanged. (Foundation's .windowsCP1252 rejects them.)
+enum ANSI {
+    private static let high: [UInt32] = [   // bytes 0x80...0x9F
+        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+        0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    ]
+    private static let reverse: [UInt32: UInt8] = {
+        var map: [UInt32: UInt8] = [:]
+        for (i, v) in high.enumerated() { map[v] = UInt8(0x80 + i) }
+        return map
+    }()
+
+    static func decode(_ data: Data) -> String {
+        var scalars = String.UnicodeScalarView()
+        scalars.reserveCapacity(data.count)
+        for byte in data {
+            let v = (0x80...0x9F).contains(byte) ? high[Int(byte) - 0x80] : UInt32(byte)
+            scalars.append(Unicode.Scalar(v)!)
+        }
+        return String(scalars)
+    }
+
+    static func encode(_ s: String) -> Data? {
+        var out = Data()
+        out.reserveCapacity(s.utf8.count)
+        for scalar in s.unicodeScalars {
+            let v = scalar.value
+            if let byte = reverse[v] { out.append(byte) }
+            else if v < 0x80 || (0xA0...0xFF).contains(v) { out.append(UInt8(v)) }
+            else { return nil }
+        }
+        return out
     }
 }
 

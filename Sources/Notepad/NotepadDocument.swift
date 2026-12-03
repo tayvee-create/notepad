@@ -1,6 +1,6 @@
 import AppKit
 
-final class NotepadDocument: NSDocument, NSTextViewDelegate {
+final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelegate {
     private var text = ""
     private var encoding: TextEncoding = .utf8
     private var lineEnding: LineEnding = .lf
@@ -8,6 +8,11 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
     private var scrollView: NSScrollView!
     private var statusBar: StatusBar!
     private var ruler: LineNumberRuler!
+    private let lines = LineIndex()
+    private var statusPending = false
+    /// Word and character totals, refreshed after typing pauses (counting is slow in big files).
+    private var totals: (words: Int, chars: Int)?
+    private var countWork: DispatchWorkItem?
 
     override class var autosavesInPlace: Bool { false }
     override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { true }
@@ -61,10 +66,12 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
 
         scrollView.documentView = tv
 
-        ruler = LineNumberRuler(textView: tv, scrollView: scrollView)
+        lines.rebuild(tv.textStorage!.mutableString)
+        ruler = LineNumberRuler(textView: tv, scrollView: scrollView, lines: lines)
         scrollView.verticalRulerView = ruler
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = Settings.lineNumbers
+        tv.textStorage?.delegate = self     // keeps `lines` up to date edit by edit
 
         // Content = text area on top, status bar along the bottom.
         let content = NSView(frame: window.contentView!.bounds)
@@ -123,43 +130,70 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
     /// Ln/Col, word and character counts (with "x of y" for a selection), line ending and encoding.
     private func updateStatus() {
         guard let tv = textView, let bar = statusBar, !bar.isHidden else { return }
-        let s = tv.string as NSString
+        let s = tv.textStorage!.mutableString    // no copy of the whole text
         let sel = tv.selectedRange()
         let caret = min(sel.location, s.length)
 
-        var line = 1
-        var i = 0
-        while i < caret {
-            let r = s.rangeOfCharacter(from: .newlines, options: [], range: NSRange(location: i, length: caret - i))
-            if r.location == NSNotFound { break }
-            i = r.location + 1
-            line += 1
-        }
-        let lineStart = s.lineRange(for: NSRange(location: caret, length: 0)).location
+        let lineIndex = lines.index(for: caret)
+        let line = lineIndex + 1
+        let lineStart = lines.starts[lineIndex]
         let col = (s.substring(with: NSRange(location: lineStart, length: caret - lineStart)) as String).count + 1
 
-        let fmt = NumberFormatter()
-        fmt.numberStyle = .decimal
-        func n(_ v: Int) -> String { fmt.string(from: NSNumber(value: v)) ?? "\(v)" }
-        func words(_ str: String) -> Int {
-            var count = 0
-            str.enumerateSubstrings(in: str.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in count += 1 }
-            return count
-        }
-
-        let totalChars = tv.string.count
-        let totalWords = words(tv.string)
+        if totals == nil { totals = Self.count(tv.string) }
+        let (totalWords, totalChars) = totals!
         let charNoun = totalChars == 1 ? "character" : "characters"
         let wordNoun = totalWords == 1 ? "word" : "words"
+        let n = Self.number
         if sel.length > 0 {
-            let selected = s.substring(with: sel)
-            bar.counts.stringValue = "\(n(words(selected))) of \(n(totalWords)) \(wordNoun), \(n(selected.count)) of \(n(totalChars)) \(charNoun)"
+            let selected = Self.count(s.substring(with: sel))
+            bar.counts.stringValue = "\(n(selected.words)) of \(n(totalWords)) \(wordNoun), \(n(selected.chars)) of \(n(totalChars)) \(charNoun)"
         } else {
             bar.counts.stringValue = "\(n(totalWords)) \(wordNoun), \(n(totalChars)) \(charNoun)"
         }
         bar.position.stringValue = "Ln \(line), Col \(col)"
         bar.lineEnding.setText(lineEnding.rawValue)
         bar.encoding.setText(encoding.rawValue)
+    }
+
+    private static let numberFormat: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        return f
+    }()
+    private static func number(_ v: Int) -> String { numberFormat.string(from: NSNumber(value: v)) ?? "\(v)" }
+
+    private static func count(_ str: String) -> (words: Int, chars: Int) {
+        var words = 0
+        str.enumerateSubstrings(in: str.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in words += 1 }
+        return (words, str.count)
+    }
+
+    /// Ln/Col and counts once per pass of the run loop, however many edits and selection changes came in.
+    private func setNeedsStatus() {
+        guard !statusPending else { return }
+        statusPending = true
+        DispatchQueue.main.async { [weak self] in
+            self?.statusPending = false
+            self?.updateStatus()
+        }
+    }
+
+    /// After an edit: recount at once in small files; in big ones, wait until typing pauses
+    /// (until then the status bar shows the previous totals).
+    private func textChanged() {
+        countWork?.cancel()
+        if (textView.textStorage?.length ?? 0) < 200_000 {
+            totals = nil
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                self?.totals = nil
+                self?.updateStatus()
+            }
+            countWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+        }
+        ruler?.refresh()
+        setNeedsStatus()
     }
 
     // MARK: Line ending and encoding pickers (status bar)
@@ -187,16 +221,32 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
     }
 
     @objc func setLineEnding(_ sender: NSMenuItem) {
-        guard let new = LineEnding(rawValue: sender.title), new != lineEnding else { return }
-        lineEnding = new
-        updateChangeCount(.changeDone)
-        updateStatus()
+        if let new = LineEnding(rawValue: sender.title) { changeLineEnding(to: new) }
     }
 
     @objc func setEncoding(_ sender: NSMenuItem) {
-        guard let new = TextEncoding(rawValue: sender.title), new != encoding else { return }
+        if let new = TextEncoding(rawValue: sender.title) { changeEncoding(to: new) }
+    }
+
+    // Undoable, so ⌘Z puts them back. The document follows the undo manager to mark itself
+    // edited (or clean again once undone).
+    private func changeLineEnding(to new: LineEnding) {
+        let old = lineEnding
+        guard new != old else { return }
+        lineEnding = new
+        recordChange("Change Line Ending") { $0.changeLineEnding(to: old) }
+    }
+
+    private func changeEncoding(to new: TextEncoding) {
+        let old = encoding
+        guard new != old else { return }
         encoding = new
-        updateChangeCount(.changeDone)
+        recordChange("Change Encoding") { $0.changeEncoding(to: old) }
+    }
+
+    private func recordChange(_ name: String, undo: @escaping (NotepadDocument) -> Void) {
+        undoManager?.registerUndo(withTarget: self, handler: undo)
+        undoManager?.setActionName(name)
         updateStatus()
     }
 
@@ -242,15 +292,25 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
     // MARK: Reading & writing (plain text)
 
     override func read(from data: Data, ofType typeName: String) throws {
-        let (decoded, enc) = TextEncoding.decode(data)
+        guard let (decoded, enc) = TextEncoding.decode(data) else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadInapplicableStringEncodingError, userInfo: [
+                NSLocalizedDescriptionKey: "This file can't be read as text.",
+                NSLocalizedRecoverySuggestionErrorKey: "It starts with a Unicode byte-order mark, but the rest of the file doesn't match it.",
+            ])
+        }
         encoding = enc
         lineEnding = LineEnding.detect(in: decoded) ?? .lf
         text = LineEnding.normalise(decoded)
-        if let tv = textView {
-            tv.string = text
-            ruler?.textChanged()
-            updateStatus()
-        }
+    }
+
+    /// Revert to Saved: show the reloaded text. The old undo steps point at ranges in the
+    /// old text, so they go; replaying them would corrupt the new one.
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        try super.revert(toContentsOf: url, ofType: typeName)
+        guard let tv = textView else { return }
+        tv.string = text
+        undoManager?.removeAllActions()
+        textChanged()
     }
 
     override func data(ofType typeName: String) throws -> Data {
@@ -346,7 +406,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
         for doc in NSDocumentController.shared.documents {
             guard let doc = doc as? NotepadDocument else { continue }
             doc.textView?.font = newFont
-            doc.ruler?.fontChanged()
+            doc.ruler?.refresh()
         }
     }
 
@@ -427,12 +487,17 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         text = textView.string
-        ruler?.textChanged()
-        updateStatus()
+        textChanged()
+    }
+
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                     range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        lines.edit(textStorage.mutableString, range: editedRange, changeInLength: delta)
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        updateStatus()
+        setNeedsStatus()
     }
 }
 
@@ -537,16 +602,21 @@ final class NotepadWindowController: NSWindowController {
         window?.tab.title = document?.displayName ?? "Untitled"
     }
 
-    /// The + button on the tab bar.
+    private var tintObservers: [NSObjectProtocol] = []
+
+    deinit { tintObservers.forEach(NotificationCenter.default.removeObserver) }
+
     /// Re-tint whenever this tab comes to the front or resizes (AppKit may rebuild the title bar).
     func startTintingTitleBar() {
+        guard tintObservers.isEmpty else { return }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResizeNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            tintObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 TitleBarTint.apply(to: self?.window)
-            }
+            })
         }
     }
 
+    /// The + button on the tab bar.
     override func newWindowForTab(_ sender: Any?) {
         NSDocumentController.shared.newDocument(sender)
     }

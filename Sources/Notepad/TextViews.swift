@@ -2,10 +2,13 @@ import AppKit
 
 /// The editing view. Dropping files on it opens them (in new tabs) instead of inserting their paths.
 final class NotepadTextView: NSTextView {
+    /// Dropped files (folders left out, so a folder-only drag falls back to the normal behaviour).
     private func droppedFileURLs(_ info: NSDraggingInfo) -> [URL] {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                        options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        return urls ?? []
+        return (urls ?? []).filter { url in
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true
+        }
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -26,7 +29,7 @@ final class NotepadTextView: NSTextView {
         // Make this window the target so the files open as tabs here.
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        for url in urls where !url.hasDirectoryPath {
+        for url in urls {
             NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
                 if let error { NSApp.presentError(error) }
             }
@@ -35,16 +38,73 @@ final class NotepadTextView: NSTextView {
     }
 }
 
+/// Where each line begins, kept up to date edit by edit so big files stay quick.
+/// Owned by the document (it feeds the status bar's Ln/Col too); the ruler only reads it.
+final class LineIndex {
+    /// UTF-16 offset where each line begins; always starts with 0.
+    private(set) var starts: [Int] = [0]
+
+    var count: Int { starts.count }
+
+    /// Full scan, for a new or reloaded text.
+    func rebuild(_ s: NSString) {
+        starts = [0] + Self.breaks(in: s, from: 0, through: s.length - 1)
+    }
+
+    /// After an edit: `range` is the edited range in the new text, `delta` the change in length.
+    func edit(_ s: NSString, range: NSRange, changeInLength delta: Int) {
+        // Whether a character ends a line depends only on it and the next one,
+        // so rescan from just before the edit to just after it.
+        let lo = max(0, range.location - 1)
+        let newEnd = NSMaxRange(range)              // first unchanged character, new text
+        let oldEnd = newEnd - delta                 // the same character in the old text
+        let fresh = Self.breaks(in: s, from: lo, through: newEnd)
+        // Old starts in (lo, oldEnd + 1] are replaced; later ones shift by delta.
+        let first = index(for: lo) + 1
+        var last = first
+        while last < starts.count && starts[last] <= oldEnd + 1 { last += 1 }
+        starts.replaceSubrange(first..<last, with: fresh)
+        if delta != 0 {
+            for k in (first + fresh.count)..<starts.count { starts[k] += delta }
+        }
+    }
+
+    /// Index (0-based line) of the line containing offset `loc`.
+    func index(for loc: Int) -> Int {
+        var lo = 0, hi = starts.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if starts[mid] <= loc { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    }
+
+    /// Line starts produced by the characters in from...through: a line starts after a \n,
+    /// or after a \r that isn't followed by \n (so \r\n counts once).
+    private static func breaks(in s: NSString, from: Int, through: Int) -> [Int] {
+        let len = s.length
+        var out: [Int] = []
+        var i = from
+        while i <= through && i < len {
+            let c = s.character(at: i)
+            if c == 10 || (c == 13 && !(i + 1 < len && s.character(at: i + 1) == 10)) { out.append(i + 1) }
+            i += 1
+        }
+        return out
+    }
+}
+
 /// Line numbers down the left of the text. Wrapped lines get one number, on their first row.
 final class LineNumberRuler: NSRulerView {
     private weak var textView: NSTextView?
-    private var lineStarts: [Int] = [0]   // character offset where each line begins
+    private let lines: LineIndex
 
-    init(textView: NSTextView, scrollView: NSScrollView) {
+    init(textView: NSTextView, scrollView: NSScrollView, lines: LineIndex) {
         self.textView = textView
+        self.lines = lines
         super.init(scrollView: scrollView, orientation: .verticalRuler)
         clientView = textView
-        recount()
+        updateThickness()
 
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(redraw),
@@ -60,14 +120,8 @@ final class LineNumberRuler: NSRulerView {
 
     @objc private func redraw() { needsDisplay = true }
 
-    /// Call after the text changes.
-    func textChanged() {
-        recount()
-        needsDisplay = true
-    }
-
-    /// Call after the font changes.
-    func fontChanged() {
+    /// Call after the text or font changes (the width follows the number of digits).
+    func refresh() {
         updateThickness()
         needsDisplay = true
     }
@@ -77,40 +131,11 @@ final class LineNumberRuler: NSRulerView {
         return NSFont(descriptor: base.fontDescriptor, size: max(9, base.pointSize * 0.85)) ?? base
     }
 
-    private func recount() {
-        guard let s = textView?.string as NSString? else { return }
-        var starts = [0]
-        var i = 0
-        let len = s.length
-        while i < len {
-            let c = s.character(at: i)
-            if c == 10 {                                   // \n
-                starts.append(i + 1)
-            } else if c == 13 {                            // \r or \r\n
-                if i + 1 < len, s.character(at: i + 1) == 10 { i += 1 }
-                starts.append(i + 1)
-            }
-            i += 1
-        }
-        lineStarts = starts
-        updateThickness()
-    }
-
     private func updateThickness() {
-        let digits = max(3, String(lineStarts.count).count)
+        let digits = max(3, String(lines.count).count)
         let w = ("8" as NSString).size(withAttributes: [.font: numberFont]).width
         let thickness = ceil(CGFloat(digits) * w + 18)
         if abs(ruleThickness - thickness) > 0.5 { ruleThickness = thickness }
-    }
-
-    /// Index of the line containing character offset `loc` (binary search).
-    private func lineIndex(for loc: Int) -> Int {
-        var lo = 0, hi = lineStarts.count - 1
-        while lo < hi {
-            let mid = (lo + hi + 1) / 2
-            if lineStarts[mid] <= loc { lo = mid } else { hi = mid - 1 }
-        }
-        return lo
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -141,9 +166,9 @@ final class LineNumberRuler: NSRulerView {
         if s.length > 0 {
             let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
             let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-            var line = lineIndex(for: chars.location)
-            while line < lineStarts.count {
-                let start = lineStarts[line]
+            var line = lines.index(for: chars.location)
+            while line < lines.count {
+                let start = lines.starts[line]
                 if start >= s.length { break }               // empty last line: handled below
                 if start > NSMaxRange(chars) { break }
                 let glyph = lm.glyphIndexForCharacter(at: start)
@@ -153,13 +178,13 @@ final class LineNumberRuler: NSRulerView {
             }
         }
         // The empty line after a final line break (or an empty document).
-        let lastStart = lineStarts.last ?? 0
+        let lastStart = lines.starts.last ?? 0
         if lastStart >= s.length {
             var frag = lm.extraLineFragmentRect
             if frag.height == 0 {
                 frag = NSRect(x: 0, y: 0, width: 0, height: lm.defaultLineHeight(for: tv.font ?? Settings.font))
             }
-            drawNumber(lineStarts.count, fragmentRect: frag)
+            drawNumber(lines.count, fragmentRect: frag)
         }
     }
 }

@@ -158,18 +158,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(item("Paste", #selector(NSTextView.pasteAsPlainText(_:)), "v"))
         edit.addItem(item("Delete", #selector(NSText.delete(_:))))
         edit.addItem(.separator())
-        let find = item("Find…", #selector(NSTextView.performFindPanelAction(_:)), "f")
-        find.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
-        edit.addItem(find)
-        let next = item("Find Next", #selector(NSTextView.performFindPanelAction(_:)), "g")
-        next.tag = Int(NSFindPanelAction.next.rawValue)
-        edit.addItem(next)
-        let prev = item("Find Previous", #selector(NSTextView.performFindPanelAction(_:)), "g", [.command, .shift])
-        prev.tag = Int(NSFindPanelAction.previous.rawValue)
-        edit.addItem(prev)
-        let replace = item("Replace…", #selector(NSTextView.performFindPanelAction(_:)), "f", [.command, .option])
-        replace.tag = 12 // NSTextFinder.Action.showReplaceInterface
-        edit.addItem(replace)
+        // The find bar (usesFindBar) takes NSTextFinder actions, sent with their raw value as the tag.
+        func finder(_ title: String, _ action: NSTextFinder.Action, _ key: String,
+                    _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = item(title, #selector(NSResponder.performTextFinderAction(_:)), key, mods)
+            i.tag = action.rawValue
+            return i
+        }
+        edit.addItem(finder("Find…", .showFindInterface, "f"))
+        edit.addItem(finder("Find Next", .nextMatch, "g"))
+        edit.addItem(finder("Find Previous", .previousMatch, "g", [.command, .shift]))
+        edit.addItem(finder("Replace…", .showReplaceInterface, "f", [.command, .option]))
         edit.addItem(item("Go To Line…", #selector(NotepadDocument.goToLine(_:)), "l"))
         edit.addItem(.separator())
         edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
