@@ -30,11 +30,15 @@ Install into /Applications (quits any running copy, replaces it, opens the new o
 
 The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/NotepadBuild`).
 
+### Make it your default text editor
+
+Notepad opens `.txt` and `.md` files. To use it for all of them: select a file in Finder, File > Get Info, set "Open with" to Notepad, then click Change All….
+
 ## Features
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
 - White editing area that follows Light/Dark Mode automatically
-- Status bar (View > Status Bar, ⌘/; remembered): Ln/Col, words and characters ("x of y" for a selection), line ending and encoding — click either of the last two to change how the file saves
+- Status bar (View > Status Bar, ⌘/; remembered): Ln/Col, words and characters ("x of y" for a selection), line ending and encoding — click either of the last two to change how the file saves (⌘Z undoes the change)
 - Tabs: tab bar always shown Safari-style with a + button; File > New Tab (⌘N), New Window (⇧⌘N); files opened together join one window
 - Title bar painted with the icon's blue gradient (`TitleBarTint.swift`: a view slotted behind the title and buttons, since AppKit has no title bar colour setting); navy in Dark Mode. Tabs stay system grey
 - Drag files onto the text to open them in new tabs
@@ -45,7 +49,9 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Title bar shows "Untitled - Notepad"
 - Edit: Undo, Cut, Copy, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
 - Encodings: UTF-8, UTF-8 with BOM, UTF-16 LE/BE (by BOM), ANSI (Windows-1252). Line endings CRLF/LF/CR detected on open; text is kept as \n inside and converted back on save
+- Never quietly damages a file: ANSI files save back byte for byte (all 256 byte values, as Windows does), a file that can't be read shows an error instead of opening blank, and text that won't fit the chosen encoding asks you to switch to UTF-8 rather than dropping characters
+- Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing
 - .LOG: a file starting with `.LOG` gets the time and date appended on opening (Windows Notepad trick)
 
 ## Testing
-`NOTEPAD_SNAPSHOT=out.png build/Notepad.app/Contents/MacOS/Notepad file.txt` renders the front window to a PNG and quits (no Screen Recording permission needed). Add `NOTEPAD_APPEARANCE=dark` (or `light`) to force an appearance, `NOTEPAD_DUMP=1` to print the window's view tree, `NOTEPAD_RESIZE=1400x700` to resize the window after it opens. Settings can be overridden for one run with arguments, e.g. `-wordWrap YES`. Always add `-ApplePersistenceIgnoreState YES` to test runs, or macOS restores your own open windows into the test copy. The README screenshots in `docs/` were made this way.
+`NOTEPAD_SNAPSHOT=out.png build/Notepad.app/Contents/MacOS/Notepad file.txt` renders the front window to a PNG and quits (no Screen Recording permission needed). Add `NOTEPAD_APPEARANCE=dark` (or `light`) to force an appearance, `NOTEPAD_DUMP=1` to print the window's view tree, `NOTEPAD_RESIZE=1400x700` to resize the window after it opens. Settings can be overridden for one run with arguments, e.g. `-wordWrap '<true/>'` or `-lineNumbers '<false/>'`. Always add `-ApplePersistenceIgnoreState YES` to test runs, or macOS restores your own open windows into the test copy. The README screenshots in `docs/` were made this way.
