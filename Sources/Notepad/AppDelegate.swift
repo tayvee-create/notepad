@@ -22,6 +22,14 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "statusBar") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "statusBar") }
     }
+    static var showInvisibles: Bool {
+        get { UserDefaults.standard.object(forKey: "showInvisibles") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "showInvisibles") }
+    }
+    static var markdownPreview: Bool {
+        get { UserDefaults.standard.object(forKey: "markdownPreview") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "markdownPreview") }
+    }
     static var font: NSFont {
         get {
             let d = UserDefaults.standard
@@ -75,12 +83,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                     dump(fv, 0)
                 }
-                if let frameView = (NSApp.mainWindow ?? NSApp.keyWindow ?? NSApp.orderedWindows.first)?.contentView?.superview,
-                   let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
-                    frameView.cacheDisplay(in: frameView.bounds, to: rep)
+                let window = NSApp.mainWindow ?? NSApp.keyWindow ?? NSApp.orderedWindows.first
+                guard let frameView = window?.contentView?.superview,
+                      let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else { exit(0) }
+                frameView.cacheDisplay(in: frameView.bounds, to: rep)
+                // The Markdown preview draws in another process, so paint its own snapshot on top.
+                let doc = window?.windowController?.document as? NotepadDocument
+                let finish: (NSImage?, NSRect) -> Void = { image, rect in
+                    if let image {
+                        NSGraphicsContext.saveGraphicsState()
+                        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                        image.draw(in: rect)
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    exit(0)
                 }
-                exit(0)
+                if let doc { doc.previewSnapshot(finish) } else { finish(nil, .zero) }
             }
         }
     }
@@ -198,6 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let view = NSMenu(title: "View")
         view.addItem(item("Status Bar", #selector(NotepadDocument.toggleStatusBar(_:)), "/"))
         view.addItem(item("Line Numbers", #selector(NotepadDocument.toggleLineNumbers(_:)), "l", [.command, .option]))
+        view.addItem(item("Show Invisibles", #selector(NotepadDocument.toggleInvisibles(_:)), "i", [.command, .option]))
+        view.addItem(item("Markdown Preview", #selector(NotepadDocument.toggleMarkdownPreview(_:)), "v", [.command, .shift]))
         view.addItem(.separator())
         add(view, "View", to: main)
 

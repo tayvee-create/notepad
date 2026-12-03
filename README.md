@@ -54,6 +54,8 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Title bar painted with the icon's blue gradient (`TitleBarTint.swift`: a view slotted behind the title and buttons, since AppKit has no title bar colour setting); navy in Dark Mode. Tabs stay system grey
 - Drag files onto the text to open them in new tabs
 - View > Line Numbers (⌥⌘L; remembered); a wrapped line gets one number
+- View > Show Invisibles (⌥⌘I; remembered): faint · for spaces, → for tabs, ¶ for line breaks
+- View > Markdown Preview (⇧⌘V; remembered): for `.md` files, a live rendered preview beside the text (headings, lists, tables, code, quotes, links and local pictures), following Light/Dark Mode. Uses Apple's own Markdown parser; links open in your browser
 - Spell check: red underlines as you type, right-click for suggestions; Edit > Spelling (⌘; check document, ⌘: panel); auto-correct off by default; both toggles remembered
 - Format > Word Wrap (on by default; remembered)
 - New / Open / Save / Save As / Print, "unsaved changes" prompt on close

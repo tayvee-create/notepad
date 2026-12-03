@@ -6,6 +6,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var lineEnding: LineEnding = .lf
     private var textView: NSTextView!
     private var scrollView: NSScrollView!
+    private var split: NSSplitView!               // text on the left, Markdown preview on the right
+    private var preview: MarkdownPreview?         // made the first time it's shown
+    private var previewWork: DispatchWorkItem?
     private var statusBar: StatusBar!
     private var ruler: LineNumberRuler!
     private let lines = LineIndex()
@@ -33,6 +36,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         scrollView.borderType = .noBorder
 
         let tv = NotepadTextView(usingTextLayoutManager: false)
+        let layout = InvisiblesLayoutManager()
+        layout.showsInvisibles = Settings.showInvisibles
+        tv.textContainer?.replaceLayoutManager(layout)
         tv.frame = scrollView.bounds
         tv.isRichText = false
         tv.importsGraphics = false
@@ -77,10 +83,16 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let content = NSView(frame: window.contentView!.bounds)
         statusBar = StatusBar(frame: NSRect(x: 0, y: 0, width: content.bounds.width, height: StatusBar.height))
         statusBar.autoresizingMask = [.width, .maxYMargin]
-        content.addSubview(scrollView)
+        split = NSSplitView(frame: content.bounds)
+        split.isVertical = true
+        split.dividerStyle = .thin
+        split.autoresizingMask = [.width, .height]
+        split.addArrangedSubview(scrollView)
+        content.addSubview(split)
         content.addSubview(statusBar)
         window.contentView = content
         applyStatusBar(Settings.statusBar)
+        applyPreview()
         applyWordWrap(Settings.wordWrap)
 
         let controller = NotepadWindowController(window: window)
@@ -120,10 +132,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     private func applyStatusBar(_ show: Bool) {
-        guard let content = scrollView?.superview else { return }
+        guard let content = split?.superview else { return }
         statusBar.isHidden = !show
         let h = show ? StatusBar.height : 0
-        scrollView.frame = NSRect(x: 0, y: h, width: content.bounds.width, height: content.bounds.height - h)
+        split.frame = NSRect(x: 0, y: h, width: content.bounds.width, height: content.bounds.height - h)
         if show { updateStatus() }
     }
 
@@ -194,6 +206,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
         ruler?.refresh()
         setNeedsStatus()
+        previewTextChanged()
     }
 
     // MARK: Line ending and encoding pickers (status bar)
@@ -385,6 +398,73 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
     }
 
+    @objc func toggleInvisibles(_ sender: Any?) {
+        Settings.showInvisibles.toggle()
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents {
+            (doc.textView?.layoutManager as? InvisiblesLayoutManager)?.showsInvisibles = Settings.showInvisibles
+        }
+    }
+
+    @objc func toggleMarkdownPreview(_ sender: Any?) {
+        Settings.markdownPreview.toggle()
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.applyPreview() }
+    }
+
+    // MARK: Markdown preview
+
+    /// .md and friends: the preview toggle only applies to Markdown files.
+    private var isMarkdown: Bool {
+        ["md", "markdown", "mdown", "mkd", "mkdn"].contains(fileURL?.pathExtension.lowercased() ?? "")
+    }
+
+    /// Shows or hides the preview beside the text, to match the setting and the file type.
+    private func applyPreview() {
+        guard let split else { return }
+        let show = Settings.markdownPreview && isMarkdown
+        if show, preview == nil {
+            let pane = MarkdownPreview(frame: NSRect(x: 0, y: 0, width: split.bounds.width / 2, height: split.bounds.height))
+            pane.isHidden = true            // shown just below, which also sets the divider
+            split.addArrangedSubview(pane)
+            preview = pane
+        }
+        guard let preview, preview.isHidden == show else { return }
+        preview.isHidden = !show
+        split.adjustSubviews()
+        if show {
+            split.setPosition(split.bounds.width / 2, ofDividerAt: 0)
+            renderPreview()
+        }
+        applyWordWrap(Settings.wordWrap)
+    }
+
+    private func renderPreview() {
+        guard let preview, !preview.isHidden, let tv = textView else { return }
+        preview.show(MarkdownHTML.render(tv.string, baseURL: fileURL?.deletingLastPathComponent()))
+    }
+
+    /// While typing, redraw the preview after a short pause rather than on every key.
+    private func previewTextChanged() {
+        guard let preview, !preview.isHidden else { return }
+        previewWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.renderPreview() }
+        previewWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    /// Save As can turn a .txt into a .md (or back).
+    override var fileURL: URL? {
+        didSet { DispatchQueue.main.async { [weak self] in self?.applyPreview() } }
+    }
+
+    /// For the snapshot test aid: the preview's picture and where it sits in the window.
+    func previewSnapshot(_ done: @escaping (NSImage?, NSRect) -> Void) {
+        guard let preview, !preview.isHidden, let frameView = preview.window?.contentView?.superview else {
+            return done(nil, .zero)
+        }
+        let rect = preview.convert(preview.bounds, to: frameView)
+        preview.snapshot { done($0, rect) }
+    }
+
     @objc func toggleStatusBar(_ sender: Any?) {
         Settings.statusBar.toggle()
         for doc in NSDocumentController.shared.documents {
@@ -472,6 +552,14 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         if menuItem.action == #selector(toggleLineNumbers(_:)) {
             menuItem.state = Settings.lineNumbers ? .on : .off
             return true
+        }
+        if menuItem.action == #selector(toggleInvisibles(_:)) {
+            menuItem.state = Settings.showInvisibles ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(toggleMarkdownPreview(_:)) {
+            menuItem.state = Settings.markdownPreview ? .on : .off
+            return isMarkdown
         }
         if menuItem.action == #selector(toggleStatusBar(_:)) {
             menuItem.state = Settings.statusBar ? .on : .off
