@@ -16,9 +16,20 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 
 </details>
 
-## Build
+## Download
 
-Needs macOS 13 or later and the Xcode command line tools (`xcode-select --install`).
+**[Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest)**: get the `.dmg` from the latest release. It runs on macOS 13 Ventura or later, on Apple silicon and Intel Macs.
+
+1. Open the `.dmg` and drag Notepad onto the Applications folder.
+2. The first time you open it, macOS says it can't verify the developer, because the app isn't notarised by Apple yet. Click Done, then go to System Settings › Privacy & Security, scroll down and click **Open Anyway** next to the Notepad message. You only need to do this once.
+
+### Make it your default text editor
+
+Notepad opens `.txt` and `.md` files. To use it for all of them: select a file in Finder, File › Get Info, set "Open with" to Notepad, then click Change All….
+
+## Build from source
+
+Only needed if you want to change the code. Needs macOS 13 or later and the Xcode command line tools (`xcode-select --install`).
 
 Build and run:
 
@@ -28,11 +39,11 @@ Install into /Applications (quits any running copy, replaces it, opens the new o
 
     scripts/build-app.sh --install
 
+Make the download (universal app for Apple silicon and Intel, packed in `build/Notepad-<version>.dmg`):
+
+    scripts/build-app.sh --dist
+
 The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/NotepadBuild`).
-
-### Make it your default text editor
-
-Notepad opens `.txt` and `.md` files. To use it for all of them: select a file in Finder, File > Get Info, set "Open with" to Notepad, then click Change All….
 
 ## Features
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)

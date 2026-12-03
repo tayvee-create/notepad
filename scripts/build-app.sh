@@ -1,13 +1,23 @@
 #!/bin/zsh
-# Builds Notepad.app into ./build (and optionally runs it).
+# Builds Notepad.app into ./build.
+#   --run      then open it
+#   --install  then replace /Applications/Notepad.app
+#   --dist     universal (Apple silicon + Intel) build, packed as build/Notepad-<version>.dmg for download
 set -e
 cd "$(dirname "$0")/.."
+VERSION="1.0"
 BUILD_DIR="$HOME/Library/Caches/NotepadBuild"
-swift build -c release --scratch-path "$BUILD_DIR"
+if [[ "$1" == "--dist" ]]; then
+  swift build -c release --arch arm64 --arch x86_64 --scratch-path "$BUILD_DIR-universal"
+  BINARY="$(swift build -c release --arch arm64 --arch x86_64 --scratch-path "$BUILD_DIR-universal" --show-bin-path)/Notepad"
+else
+  swift build -c release --scratch-path "$BUILD_DIR"
+  BINARY="$BUILD_DIR/release/Notepad"
+fi
 APP="build/Notepad.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BUILD_DIR/release/Notepad" "$APP/Contents/MacOS/Notepad"
+cp "$BINARY" "$APP/Contents/MacOS/Notepad"
 cp Icon/Notepad.icns "$APP/Contents/Resources/Notepad.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -20,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Notepad</string>
   <key>CFBundleIconFile</key><string>Notepad</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -51,4 +61,15 @@ if [[ "$1" == "--install" ]]; then
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Notepad.app
   echo "Installed /Applications/Notepad.app"
   open /Applications/Notepad.app
+fi
+if [[ "$1" == "--dist" ]]; then
+  # Disk image: the app plus a shortcut to Applications to drag it onto.
+  DMG="build/Notepad-$VERSION.dmg"
+  STAGE="$(mktemp -d)"
+  ditto "$APP" "$STAGE/Notepad.app"
+  ln -s /Applications "$STAGE/Applications"
+  rm -f "$DMG"
+  hdiutil create -volname "Notepad $VERSION" -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev/null
+  rm -rf "$STAGE"
+  echo "Packed $PWD/$DMG"
 fi
