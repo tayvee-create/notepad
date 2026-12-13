@@ -25,7 +25,9 @@ final class InvisiblesLayoutManager: NSLayoutManager {
             switch s.character(at: i) {
             case 32: mark = "·"
             case 9: mark = "→"
-            case 10, 13: mark = "¶"
+            case 13: mark = "¶"
+            case 10 where i > 0 && s.character(at: i - 1) == 13: continue   // CRLF: one mark, on the CR
+            case 10: mark = "¶"
             default: continue
             }
             let glyph = glyphIndexForCharacter(at: i)

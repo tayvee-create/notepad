@@ -3,7 +3,11 @@ import AppKit
 final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelegate {
     private var text = ""
     private var encoding: TextEncoding = .utf8
-    private var lineEnding: LineEnding = .lf
+    /// The file's main line break: what Return and pasted text use. The text keeps the file's own
+    /// breaks as they are (mixed ones and stray CRs too) until you pick a style in the status bar.
+    private var lineEnding: LineEnding = .lf {
+        didSet { (textView as? NotepadTextView)?.lineBreak = lineEnding.characters }
+    }
     private var textView: NSTextView!
     private var scrollView: NSScrollView!
     private var split: NSSplitView!               // text on the left, Markdown preview on the right
@@ -16,9 +20,11 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// Word and character totals, refreshed after typing pauses (counting is slow in big files).
     private var totals: (words: Int, chars: Int)?
     private var countWork: DispatchWorkItem?
+    /// Counts for the current selection; big selections are counted after a pause.
+    private var selectionTotals: (range: NSRange, words: Int, chars: Int)?
+    private var selectionWork: DispatchWorkItem?
 
     override class var autosavesInPlace: Bool { false }
-    override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { true }
 
     // MARK: Window
 
@@ -68,6 +74,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.textColor = .textColor
         tv.typingAttributes[.foregroundColor] = NSColor.textColor
         tv.delegate = self
+        tv.lineBreak = lineEnding.characters
         textView = tv
 
         scrollView.documentView = tv
@@ -119,9 +126,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// Windows Notepad's .LOG trick: a file starting with .LOG gets the time and date added at the end on opening.
     private func appendLogTimeStamp() {
         let end = (textView.string as NSString).length
-        let lead = "\n"   // as Windows: a line break, then the stamp (a blank line if the file already ended with one)
+        let br = lineEnding.characters   // the file's own line break, so the stamp doesn't mix styles
+        // As Windows: a line break, then the stamp (a blank line if the file already ended with one).
         textView.setSelectedRange(NSRange(location: end, length: 0))
-        textView.insertText(lead + Self.timeDateString() + "\n", replacementRange: NSRange(location: end, length: 0))
+        textView.insertText(br + Self.timeDateString() + br, replacementRange: NSRange(location: end, length: 0))
         textView.scrollRangeToVisible(textView.selectedRange())
     }
 
@@ -157,8 +165,26 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let wordNoun = totalWords == 1 ? "word" : "words"
         let n = Self.number
         if sel.length > 0 {
-            let selected = Self.count(s.substring(with: sel))
-            bar.counts.stringValue = "\(n(selected.words)) of \(n(totalWords)) \(wordNoun), \(n(selected.chars)) of \(n(totalChars)) \(charNoun)"
+            if let cached = selectionTotals, cached.range == sel {
+                bar.counts.stringValue = "\(n(cached.words)) of \(n(totalWords)) \(wordNoun), \(n(cached.chars)) of \(n(totalChars)) \(charNoun)"
+            } else if sel.length < 200_000 {
+                let selected = Self.count(s.substring(with: sel))
+                selectionTotals = (sel, selected.words, selected.chars)
+                bar.counts.stringValue = "\(n(selected.words)) of \(n(totalWords)) \(wordNoun), \(n(selected.chars)) of \(n(totalChars)) \(charNoun)"
+            } else {
+                // Big selection: count once the selection stops changing.
+                bar.counts.stringValue = "Counting… of \(n(totalWords)) \(wordNoun)"
+                selectionWork?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, let tv = self.textView, tv.selectedRange() == sel,
+                          NSMaxRange(sel) <= tv.textStorage!.length else { return }
+                    let selected = Self.count(tv.textStorage!.mutableString.substring(with: sel))
+                    self.selectionTotals = (sel, selected.words, selected.chars)
+                    self.updateStatus()
+                }
+                selectionWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+            }
         } else {
             bar.counts.stringValue = "\(n(totalWords)) \(wordNoun), \(n(totalChars)) \(charNoun)"
         }
@@ -194,6 +220,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// (until then the status bar shows the previous totals).
     private func textChanged() {
         countWork?.cancel()
+        selectionTotals = nil
         if (textView.textStorage?.length ?? 0) < 200_000 {
             totals = nil
         } else {
@@ -243,11 +270,34 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     // Undoable, so ⌘Z puts them back. The document follows the undo manager to mark itself
     // edited (or clean again once undone).
+    /// Picking a line ending rewrites every break in the text to it (one undo step with the
+    /// setting itself); otherwise the file's own breaks are left exactly as they were.
     private func changeLineEnding(to new: LineEnding) {
+        let old = lineEnding
+        guard new != old, let tv = textView, let storage = tv.textStorage else { return }
+        let current = storage.string
+        let converted = LineEnding.convert(current, to: new)
+        if converted != current {
+            let all = NSRange(location: 0, length: storage.length)
+            let caret = tv.selectedRange().location
+            tv.breakUndoCoalescing()
+            if tv.shouldChangeText(in: all, replacementString: converted) {
+                storage.replaceCharacters(in: all, with: converted)
+                tv.didChangeText()
+                let loc = min(caret, storage.length)
+                tv.setSelectedRange(NSRange(location: loc, length: 0))
+            }
+        }
+        setLineEndingSetting(new)
+        undoManager?.setActionName("Change Line Ending")
+    }
+
+    /// The setting alone (undo of the text change above puts the old text back by itself).
+    private func setLineEndingSetting(_ new: LineEnding) {
         let old = lineEnding
         guard new != old else { return }
         lineEnding = new
-        recordChange("Change Line Ending") { $0.changeLineEnding(to: old) }
+        recordChange("Change Line Ending") { $0.setLineEndingSetting(old) }
     }
 
     private func changeEncoding(to new: TextEncoding) {
@@ -313,7 +363,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
         encoding = enc
         lineEnding = LineEnding.detect(in: decoded) ?? .lf
-        text = LineEnding.normalise(decoded)
+        text = decoded   // line breaks kept as they are, so the file saves back unchanged
     }
 
     /// Revert to Saved: show the reloaded text. The old undo steps point at ranges in the
@@ -327,10 +377,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     override func data(ofType typeName: String) throws -> Data {
-        var current = LineEnding.normalise(textView?.string ?? text)
-        if lineEnding != .lf {
-            current = current.replacingOccurrences(of: "\n", with: lineEnding.characters)
-        }
+        // The text already holds the file's breaks (and any style picked in the status bar).
+        let current = textView?.string ?? text
         guard let data = encoding.encode(current) else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteInapplicableStringEncodingError, userInfo: [
                 NSLocalizedDescriptionKey: "Some characters in this file can't be saved as \(encoding.rawValue).",

@@ -78,7 +78,8 @@ enum ANSI {
     }
 }
 
-/// Line break styles. Text is kept with \n inside the app and converted when saving.
+/// Line break styles. The text keeps a file's own breaks exactly as read, so mixed breaks and
+/// stray CRs save back unchanged; new breaks (Return, paste) use the file's main style.
 enum LineEnding: String, CaseIterable {
     case crlf = "Windows (CRLF)"
     case lf = "Unix (LF)"
@@ -109,6 +110,14 @@ enum LineEnding: String, CaseIterable {
         if crlf >= lf && crlf >= cr { return .crlf }
         return lf >= cr ? .lf : .cr
     }
+
+    /// Every line break in `s` (CRLF, LF or CR) turned into `breakString`.
+    static func convert(_ s: String, to breakString: String) -> String {
+        let lf = normalise(s)
+        return breakString == "\n" ? lf : lf.replacingOccurrences(of: "\n", with: breakString)
+    }
+
+    static func convert(_ s: String, to ending: LineEnding) -> String { convert(s, to: ending.characters) }
 
     /// Turns every kind of line break into \n.
     static func normalise(_ s: String) -> String {

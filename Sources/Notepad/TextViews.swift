@@ -2,6 +2,41 @@ import AppKit
 
 /// The editing view. Dropping files on it opens them (in new tabs) instead of inserting their paths.
 final class NotepadTextView: NSTextView {
+    /// The document's line break ("\n", "\r\n" or "\r"): Return types it and pasted or dropped
+    /// text is converted to it, so editing doesn't mix line break styles into the file.
+    var lineBreak = "\n"
+
+    override func insertNewline(_ sender: Any?) {
+        insertText(lineBreak, replacementRange: selectedRange())
+    }
+
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+        insertNewline(sender)
+    }
+
+    /// Paste and text drops both come through here.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string, let s = pboard.string(forType: .string),
+              s.utf16.contains(where: { $0 == 10 || $0 == 13 }) else {
+            return super.readSelection(from: pboard, type: type)
+        }
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound else { return false }
+        insertText(LineEnding.convert(s, to: lineBreak), replacementRange: range)
+        return true
+    }
+
+    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        let pb = NSPasteboard.general
+        if pb.string(forType: .string) != nil {
+            _ = readSelection(from: pb, type: .string)
+        } else {
+            super.pasteAsPlainText(sender)
+        }
+    }
+
     /// Dropped files (folders left out, so a folder-only drag falls back to the normal behaviour).
     private func droppedFileURLs(_ info: NSDraggingInfo) -> [URL] {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],

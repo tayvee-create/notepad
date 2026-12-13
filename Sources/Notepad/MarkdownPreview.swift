@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// Markdown to HTML, using Apple's own Markdown parser (GitHub-flavoured: tables, strikethrough,
@@ -56,14 +57,36 @@ enum MarkdownHTML {
     }
 
     /// Local pictures are put inline (the preview page can't read files from disk itself).
+    /// The preview re-renders as you type, so each picture is read once and cached until the file
+    /// changes; files over the size limit are never read.
     private static func imageSource(_ url: URL, baseURL: URL?) -> String {
         let file = url.isFileURL ? url : (url.scheme == nil ? baseURL.map { URL(fileURLWithPath: url.relativePath, relativeTo: $0) } : nil)
-        guard let file, let data = try? Data(contentsOf: file), data.count < 20_000_000 else { return url.absoluteString }
+        guard let file,
+              let info = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
+              info.isRegularFile == true, let size = info.fileSize, size < 20_000_000
+        else { return url.absoluteString }
+        let key = file.absoluteURL.path as NSString
+        let stamp = info.contentModificationDate ?? .distantPast
+        if let hit = imageCache.object(forKey: key), hit.size == size, hit.modified == stamp { return hit.source }
+        guard let data = try? Data(contentsOf: file) else { return url.absoluteString }
         let types = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
                      "svg": "image/svg+xml", "webp": "image/webp", "heic": "image/heic"]
         let type = types[file.pathExtension.lowercased()] ?? "application/octet-stream"
-        return "data:\(type);base64," + data.base64EncodedString()
+        let source = "data:\(type);base64," + data.base64EncodedString()
+        imageCache.setObject(CachedImage(source: source, size: size, modified: stamp), forKey: key, cost: source.utf8.count)
+        return source
     }
+
+    private final class CachedImage {
+        let source: String, size: Int, modified: Date
+        init(source: String, size: Int, modified: Date) { self.source = source; self.size = size; self.modified = modified }
+    }
+
+    private static let imageCache: NSCache<NSString, CachedImage> = {
+        let c = NSCache<NSString, CachedImage>()
+        c.totalCostLimit = 200_000_000
+        return c
+    }()
 
     private static func openTag(_ kind: PresentationIntent.Kind, parents: ArraySlice<PresentationIntent.IntentType>) -> String {
         switch kind {
@@ -125,34 +148,23 @@ enum MarkdownHTML {
 /// The preview pane. Two kinds of preview share one web view:
 /// - Markdown (and any other text): our own page loads once, then the rendered HTML is swapped in
 ///   as you type, so it keeps its scroll position.
-/// - HTML files: the file's own page, loaded as a browser would (its stylesheets and pictures come
-///   from the file's folder), reloaded as you type with the scroll position put back.
-/// Page scripts are off in both. Links open in your browser.
+/// - HTML files: the file's own page, served through a private URL scheme that can read only the
+///   file's own folder (its stylesheets and pictures), reloaded as you type with the scroll position put back.
+/// Page scripts are off in both. Web and mail links open in your browser or mail app; any other
+/// link (a local file, an app's own scheme) asks first.
 final class MarkdownPreview: NSView, WKNavigationDelegate {
     private let web: WKWebView
+    private let pages = PreviewPageServer()
     private enum Mode { case markdown, page }
     private var mode: Mode?             // what's loaded (nil while loading)
     private var pending: String?        // Markdown HTML waiting for our page to finish loading
     private var restoreScroll: Double?  // where to scroll an HTML page back to once reloaded
     private var loadingOurPage = false
-    private var pageFolder: URL?        // the HTML file's folder (its links and pictures are relative to it)
-    /// HTML pages are loaded from a private temporary file: a web view only reads local
-    /// stylesheets and pictures for pages that come from a file.
-    private lazy var pageFile = Self.tempFolder.appendingPathComponent("\(UUID().uuidString).html")
-
-    /// One folder for those files, emptied the first time a preview opens (left over from last time).
-    private static let tempFolder: URL = {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NotepadPreview")
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }()
-
-    deinit { try? FileManager.default.removeItem(at: pageFile) }
 
     override init(frame: NSRect) {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false   // ours still runs
+        config.setURLSchemeHandler(pages, forURLScheme: PreviewPageServer.scheme)
         web = WKWebView(frame: NSRect(origin: .zero, size: frame.size), configuration: config)
         super.init(frame: frame)
         web.autoresizingMask = [.width, .height]
@@ -179,33 +191,23 @@ final class MarkdownPreview: NSView, WKNavigationDelegate {
         web.evaluateJavaScript("document.getElementById('content').innerHTML = \(json);")
     }
 
-    /// Show a whole HTML page as a browser would; `folder` is where its own files live.
+    /// Show a whole HTML page as a browser would; `folder` is where its own files live
+    /// (nil for an untitled file: then only the page itself loads).
     func showPage(_ html: String, folder: URL?) {
         pending = nil
-        pageFolder = folder
         let load = { [weak self] in
             guard let self else { return }
             self.mode = nil
             self.loadingOurPage = false
-            guard let folder, (try? Self.withBase(html, folder).write(to: self.pageFile, atomically: true, encoding: .utf8)) != nil
-            else { self.web.loadHTMLString(html, baseURL: folder); return }   // Untitled: nothing local to load
-            self.web.loadFileURL(self.pageFile, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+            self.pages.html = html
+            self.pages.folder = folder
+            self.web.load(URLRequest(url: PreviewPageServer.pageURL))
         }
         guard mode == .page else { restoreScroll = nil; load(); return }
         web.evaluateJavaScript("window.scrollY") { [weak self] y, _ in
             self?.restoreScroll = y as? Double
             load()
         }
-    }
-
-    /// Points the page's relative links at its real folder, unless it already sets a <base>.
-    private static func withBase(_ html: String, _ folder: URL) -> String {
-        guard html.range(of: "<base", options: .caseInsensitive) == nil else { return html }
-        let tag = "<base href=\"\(folder.absoluteString.replacingOccurrences(of: "\"", with: "%22"))\">"
-        if let head = html.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
-            return html.replacingCharacters(in: head, with: html[head] + tag)
-        }
-        return tag + html
     }
 
     /// For the snapshot test aid: what the page looks like now.
@@ -226,22 +228,38 @@ final class MarkdownPreview: NSView, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if action.navigationType == .linkActivated, let url = action.request.url {
-            // #section links within the page stay here; everything else opens in the browser.
-            var bare = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            bare?.fragment = nil
-            var here = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
-            here?.fragment = nil
-            let folderPage = pageFolder.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.url }
-            if url.fragment != nil, url.scheme == "about" || bare?.url == here?.url || bare?.url == folderPage {
-                decisionHandler(.allow)
-            } else {
-                NSWorkspace.shared.open(url)
-                decisionHandler(.cancel)
-            }
-            return
+        guard action.navigationType == .linkActivated, let url = action.request.url else {
+            return decisionHandler(.allow)
         }
-        decisionHandler(.allow)
+        // #section links within the page stay here.
+        var bare = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        bare?.fragment = nil
+        var here = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        here?.fragment = nil
+        if url.fragment != nil, url.scheme == "about" || bare?.url == here?.url {
+            return decisionHandler(.allow)
+        }
+        decisionHandler(.cancel)
+        let scheme = url.scheme?.lowercased() ?? ""
+        if ["http", "https", "mailto"].contains(scheme) {
+            NSWorkspace.shared.open(url)
+        } else if let target = scheme == PreviewPageServer.scheme ? pages.fileURL(for: url) : url {
+            confirmOpen(target)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Anything other than a web or mail link (a local file, an app's own URL scheme) asks first.
+    private func confirmOpen(_ url: URL) {
+        let alert = NSAlert()
+        alert.messageText = "Open this link?"
+        alert.informativeText = (url.isFileURL ? url.path : url.absoluteString)
+            + "\n\nIt isn't a web page, so it may open a file or another app."
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        let open: (NSApplication.ModalResponse) -> Void = { if $0 == .alertFirstButtonReturn { NSWorkspace.shared.open(url) } }
+        if let window { alert.beginSheetModal(for: window, completionHandler: open) } else { open(alert.runModal()) }
     }
 
     private static let page = """
@@ -273,4 +291,54 @@ final class MarkdownPreview: NSView, WKNavigationDelegate {
     }
     </style></head><body><div id="content"></div></body></html>
     """
+}
+
+/// Serves an HTML file's page to the preview from memory, plus files from that page's own folder
+/// (and below) for its stylesheets and pictures; nothing outside the folder can be read.
+final class PreviewPageServer: NSObject, WKURLSchemeHandler {
+    static let scheme = "notepad-preview"
+    /// The page sits at the top of its folder, so its relative links resolve inside the folder.
+    static let pageURL = URL(string: "\(scheme)://page/__notepad_preview__.html")!
+
+    var html = ""
+    var folder: URL?
+    private var stopped = Set<ObjectIdentifier>()
+
+    /// The file in the page's folder that a preview URL points at, or nil if it's outside the folder.
+    func fileURL(for url: URL) -> URL? {
+        guard url.scheme == Self.scheme, let folder else { return nil }
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let relative = String(url.path.drop(while: { $0 == "/" }))
+        guard !relative.isEmpty else { return nil }
+        let file = root.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
+        return file.path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/") ? file : nil
+    }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return task.didFailWithError(URLError(.badURL)) }
+        if url.path == Self.pageURL.path {
+            return respond(task, url: url, data: Data(html.utf8), mime: "text/html", encoding: "utf-8")
+        }
+        guard let file = fileURL(for: url) else { return task.didFailWithError(URLError(.noPermissionsToReadFile)) }
+        let id = ObjectIdentifier(task)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let data = try? Data(contentsOf: file)
+            DispatchQueue.main.async {
+                guard let self, self.stopped.remove(id) == nil else { return }
+                guard let data else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
+                let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                self.respond(task, url: url, data: data, mime: mime, encoding: nil)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(task))
+    }
+
+    private func respond(_ task: WKURLSchemeTask, url: URL, data: Data, mime: String, encoding: String?) {
+        task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: encoding))
+        task.didReceive(data)
+        task.didFinish()
+    }
 }
