@@ -39,6 +39,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         window.minSize = NSSize(width: 240, height: 160)
         window.tabbingMode = .preferred          // new documents open as tabs
         window.tabbingIdentifier = "NotepadDocument"
+        window.isRestorable = false              // tabs come back through SessionStore instead
 
         scrollView = NSScrollView(frame: window.contentView!.bounds)
         scrollView.autoresizingMask = [.width, .height]
@@ -125,7 +126,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
         window.makeFirstResponder(tv)
         tv.setSelectedRange(NSRange(location: 0, length: 0))
-        if fileURL != nil, text.hasPrefix(".LOG") { appendLogTimeStamp() }
+        if fileURL != nil, !isRestored, text.hasPrefix(".LOG") { appendLogTimeStamp() }
         updateStatus()
     }
 
@@ -226,6 +227,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// After an edit: recount at once in small files; in big ones, wait until typing pauses
     /// (until then the status bar shows the previous totals).
     private func textChanged() {
+        draftOutOfDate = true
+        SessionStore.shared.setNeedsSave()
         countWork?.cancel()
         selectionTotals = nil
         if (textView.textStorage?.length ?? 0) < 200_000 {
@@ -315,6 +318,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     private func recordChange(_ name: String, undo: @escaping (NotepadDocument) -> Void) {
+        SessionStore.shared.setNeedsSave()
         undoManager?.registerUndo(withTarget: self, handler: undo)
         undoManager?.setActionName(name)
         updateStatus()
@@ -509,7 +513,12 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     /// Save As can change the kind of preview (Markdown or HTML page).
     override var fileURL: URL? {
-        didSet { DispatchQueue.main.async { [weak self] in self?.renderPreview() } }
+        didSet {
+            DispatchQueue.main.async { [weak self] in
+                self?.renderPreview()
+                SessionStore.shared.setNeedsSave()
+            }
+        }
     }
 
     /// For the snapshot test aid: the preview's picture and where it sits in the window.
@@ -669,6 +678,53 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         applyWordWrap(Settings.wordWrap)
         tv.scrollRangeToVisible(caret)
         updateStatus()
+        SessionStore.shared.setNeedsSave()
+    }
+
+    // MARK: Session (tabs restored at the next launch; see SessionStore)
+
+    /// Names this tab's draft file in the session folder.
+    let sessionID = UUID().uuidString
+    /// The text changed since its draft was last written.
+    var draftOutOfDate = true
+    /// Opened from the saved session (so a .LOG file doesn't get another stamp).
+    private var isRestored = false
+
+    /// Unsaved changes, or an untitled tab with something in it, keep their text in a draft.
+    var needsDraft: Bool { isDocumentEdited || (fileURL == nil && !sessionText.isEmpty) }
+    var sessionText: String { textView?.string ?? text }
+    var sessionEncoding: TextEncoding { encoding }
+    var sessionLineEnding: LineEnding { lineEnding }
+    var sessionZoom: Int { zoom }
+    var sessionSelection: NSRange { textView?.selectedRange() ?? NSRange(location: 0, length: 0) }
+
+    /// Before the window is made: the unsaved text and settings from last time (nil text: keep the file's).
+    func restoreSession(text draft: String?, encoding: TextEncoding?, lineEnding: LineEnding?, zoom: Int) {
+        isRestored = true
+        if Self.zoomSteps.contains(zoom) { self.zoom = zoom }
+        guard let draft else { return }
+        text = draft
+        if let encoding { self.encoding = encoding }
+        if let lineEnding { self.lineEnding = lineEnding }
+        updateChangeCount(.changeDone)     // still unsaved: closing the tab asks, as before
+        draftOutOfDate = true              // this tab's draft has a new name: write it at the next save
+    }
+
+    func restoreSelection(_ range: NSRange) {
+        guard let tv = textView, NSMaxRange(range) <= (tv.string as NSString).length else { return }
+        tv.setSelectedRange(range)
+        tv.scrollRangeToVisible(range)
+    }
+
+    /// Saved, edited, undone back to saved: the session needs to know whether a draft is needed.
+    override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        SessionStore.shared.setNeedsSave()
+    }
+
+    override func close() {
+        super.close()
+        SessionStore.shared.setNeedsSave()
     }
 
     // MARK: Text changes

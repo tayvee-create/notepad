@@ -30,6 +30,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "markdownPreview") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "markdownPreview") }
     }
+    /// Reopen last time's tabs, unsaved text included, and quit without asking about unsaved tabs.
+    static var restoreTabs: Bool {
+        get { UserDefaults.standard.object(forKey: "restoreTabs") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "restoreTabs") }
+    }
     static var font: NSFont {
         get {
             let d = UserDefaults.standard
@@ -46,8 +51,9 @@ enum Settings {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        _ = NotepadDocumentController()   // the first one made becomes the shared controller
         NSWindow.allowsAutomaticWindowTabbing = true
         NSApp.mainMenu = buildMenu()
         // Testing aid: NOTEPAD_APPEARANCE=dark|light forces an appearance.
@@ -56,6 +62,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         default: break
         }
+        // Tabs from last time (not in snapshot test runs, unless given a session folder of their own).
+        let env = ProcessInfo.processInfo.environment
+        let testRun = env["NOTEPAD_SNAPSHOT"] != nil && env["NOTEPAD_SESSION_DIR"] == nil
+        SessionStore.shared.isEnabled = Settings.restoreTabs && !testRun
+        SessionStore.shared.restore()
+    }
+
+    /// Quitting with no unsaved tabs may skip the document review, so save here as well.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        _ = SessionStore.shared.saveForQuit()
+        return .terminateNow
+    }
+
+    @objc func toggleRestoreTabs(_ sender: Any?) {
+        Settings.restoreTabs.toggle()
+        SessionStore.shared.isEnabled = Settings.restoreTabs
+        if Settings.restoreTabs { SessionStore.shared.setNeedsSave() } else { SessionStore.shared.clear() }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleRestoreTabs(_:)) { menuItem.state = Settings.restoreTabs ? .on : .off }
+        return true
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -104,7 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        NSDocumentController.shared.documents.isEmpty   // not when tabs came back from last time
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// File > New Window: a new document in its own window rather than a tab.
@@ -133,6 +163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // App menu
         let appMenu = NSMenu()
         appMenu.addItem(item("About Notepad", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        appMenu.addItem(.separator())
+        appMenu.addItem(item("Reopen Tabs at Launch", #selector(AppDelegate.toggleRestoreTabs(_:))))
         appMenu.addItem(.separator())
         let services = NSMenu()
         let servicesItem = item("Services", nil)
