@@ -24,6 +24,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var selectionTotals: (range: NSRange, words: Int, chars: Int)?
     private var selectionWork: DispatchWorkItem?
 
+    /// This tab's zoom, in percent (100 = the chosen font size). Not saved: each tab starts at 100%.
+    private var zoom = 100
+    static let zoomSteps = [10, 25, 50, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
+
     override class var autosavesInPlace: Bool { false }
 
     // MARK: Window
@@ -69,7 +73,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.backgroundColor = .textBackgroundColor
         tv.insertionPointColor = .textColor
         scrollView.backgroundColor = .textBackgroundColor
-        tv.font = Settings.font
+        tv.font = zoomedFont
         tv.string = text
         tv.textColor = .textColor
         tv.typingAttributes[.foregroundColor] = NSColor.textColor
@@ -116,6 +120,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         statusBar.lineEnding.action = #selector(chooseLineEnding(_:))
         statusBar.encoding.target = self
         statusBar.encoding.action = #selector(chooseEncoding(_:))
+        statusBar.zoom.target = self
+        statusBar.zoom.action = #selector(chooseZoom(_:))
 
         window.makeFirstResponder(tv)
         tv.setSelectedRange(NSRange(location: 0, length: 0))
@@ -191,6 +197,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         bar.position.stringValue = "Ln \(line), Col \(col)"
         bar.lineEnding.setText(lineEnding.rawValue)
         bar.encoding.setText(encoding.rawValue)
+        bar.zoom.setText("\(zoom)%")
     }
 
     private static let numberFormat: NumberFormatter = {
@@ -534,7 +541,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         Settings.font = newFont
         for doc in NSDocumentController.shared.documents {
             guard let doc = doc as? NotepadDocument else { continue }
-            doc.textView?.font = newFont
+            doc.textView?.font = doc.zoomedFont
             doc.ruler?.refresh()
         }
     }
@@ -614,10 +621,54 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             menuItem.state = Settings.statusBar ? .on : .off
             return true
         }
+        if menuItem.action == #selector(zoomIn(_:)) { return zoom < Self.zoomSteps.last! }
+        if menuItem.action == #selector(zoomOut(_:)) { return zoom > Self.zoomSteps.first! }
+        if menuItem.action == #selector(actualSize(_:)) { return zoom != 100 }
+        if menuItem.action == #selector(setZoom(_:)) { return true }
         if menuItem.action == #selector(goToLine(_:)) {
             return true
         }
         return super.validateMenuItem(menuItem)
+    }
+
+    // MARK: Zoom
+
+    /// The chosen font, scaled by this tab's zoom.
+    private var zoomedFont: NSFont {
+        let base = Settings.font
+        guard zoom != 100 else { return base }
+        return NSFont(descriptor: base.fontDescriptor, size: base.pointSize * CGFloat(zoom) / 100) ?? base
+    }
+
+    @objc func zoomIn(_ sender: Any?) {
+        if let next = Self.zoomSteps.first(where: { $0 > zoom }) { applyZoom(next) }
+    }
+
+    @objc func zoomOut(_ sender: Any?) {
+        if let next = Self.zoomSteps.last(where: { $0 < zoom }) { applyZoom(next) }
+    }
+
+    @objc func actualSize(_ sender: Any?) { applyZoom(100) }
+
+    @objc func chooseZoom(_ sender: NSButton) {
+        popUpChoices(Self.zoomSteps.filter { $0 >= 50 }.map { "\($0)%" }, current: "\(zoom)%",
+                     action: #selector(setZoom(_:)), from: sender)
+    }
+
+    @objc func setZoom(_ sender: NSMenuItem) {
+        if let value = Int(sender.title.dropLast()) { applyZoom(value) }
+    }
+
+    private func applyZoom(_ value: Int) {
+        guard value != zoom, let tv = textView else { return }
+        zoom = value
+        // Keep the caret's line in view as the text grows or shrinks.
+        let caret = tv.selectedRange()
+        tv.font = zoomedFont     // display only: the document isn't marked edited, and printing stays at 100%
+        ruler?.refresh()
+        applyWordWrap(Settings.wordWrap)
+        tv.scrollRangeToVisible(caret)
+        updateStatus()
     }
 
     // MARK: Text changes
@@ -646,6 +697,7 @@ final class StatusBar: NSView {
     let counts = StatusBar.label()
     let lineEnding = StatusButton()
     let encoding = StatusButton()
+    let zoom = StatusButton()
 
     private static func label() -> NSTextField {
         let l = NSTextField(labelWithString: "")
@@ -667,7 +719,8 @@ final class StatusBar: NSView {
         super.init(frame: frame)
         let top = StatusBar.separator()
         let sep1 = StatusBar.separator(), sep2 = StatusBar.separator(), sep3 = StatusBar.separator()
-        for v in [top, sep1, sep2, sep3, position, counts, lineEnding, encoding] { addSubview(v) }
+        let sep4 = StatusBar.separator()
+        for v in [top, sep1, sep2, sep3, sep4, position, counts, zoom, lineEnding, encoding] { addSubview(v) }
         func vertical(_ b: NSBox) -> [NSLayoutConstraint] {
             [b.widthAnchor.constraint(equalToConstant: 1),
              b.topAnchor.constraint(equalTo: topAnchor, constant: 5),
@@ -683,7 +736,7 @@ final class StatusBar: NSView {
             sep1.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 130),
             counts.leadingAnchor.constraint(equalTo: sep1.trailingAnchor, constant: 12),
             counts.centerYAnchor.constraint(equalTo: centerYAnchor),
-            counts.trailingAnchor.constraint(lessThanOrEqualTo: sep2.leadingAnchor, constant: -8),
+            counts.trailingAnchor.constraint(lessThanOrEqualTo: sep4.leadingAnchor, constant: -8),
 
             encoding.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             encoding.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -691,7 +744,10 @@ final class StatusBar: NSView {
             lineEnding.trailingAnchor.constraint(equalTo: sep3.leadingAnchor, constant: -6),
             lineEnding.centerYAnchor.constraint(equalTo: centerYAnchor),
             sep2.trailingAnchor.constraint(equalTo: lineEnding.leadingAnchor, constant: -6),
-        ] + vertical(sep1) + vertical(sep2) + vertical(sep3))
+            zoom.trailingAnchor.constraint(equalTo: sep2.leadingAnchor, constant: -6),
+            zoom.centerYAnchor.constraint(equalTo: centerYAnchor),
+            sep4.trailingAnchor.constraint(equalTo: zoom.leadingAnchor, constant: -6),
+        ] + vertical(sep1) + vertical(sep2) + vertical(sep3) + vertical(sep4))
         counts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 

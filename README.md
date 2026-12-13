@@ -49,10 +49,11 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
 - White editing area that follows Light/Dark Mode automatically
-- Status bar (View > Status Bar, ⌘/; remembered): Ln/Col, words and characters ("x of y" for a selection), line ending and encoding — click either of the last two to change how the file saves (⌘Z undoes the change)
+- Status bar (View > Status Bar, ⌘/; remembered): Ln/Col, words and characters ("x of y" for a selection), zoom, line ending and encoding — click either of the last two to change how the file saves (⌘Z undoes the change)
 - Tabs: tab bar always shown Safari-style with a + button; File > New Tab (⌘N), New Window (⇧⌘N); files opened together join one window
 - Title bar painted with the icon's blue gradient (`TitleBarTint.swift`: a view slotted behind the title and buttons, since AppKit has no title bar colour setting); navy in Dark Mode. Tabs stay system grey
 - Drag files onto the text to open them in new tabs
+- View > Zoom: Zoom In (⌘+ or ⌘=), Zoom Out (⌘−), Actual Size (⌘0), from 10% to 500%. Each tab zooms on its own; the zoom level shows in the status bar, where clicking it offers preset sizes. Printing and the saved file aren't affected
 - View > Line Numbers (⌥⌘L; remembered); a wrapped line gets one number
 - View > Show Invisibles (⌥⌘I; remembered): faint · for spaces, → for tabs, ¶ for line breaks
 - View > Markdown Preview (⇧⌘V; remembered): a live rendered preview beside the text, for any file. Markdown and plain text are rendered as Markdown (text without Markdown shows as plain paragraphs); `.html` files show as the real page, with their own stylesheets and pictures from the same folder. Page scripts don't run (headings, lists, tables, code, quotes, links and local pictures), following Light/Dark Mode. Uses Apple's own Markdown parser; links open in your browser

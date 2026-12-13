@@ -220,6 +220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Show Invisibles", #selector(NotepadDocument.toggleInvisibles(_:)), "i", [.command, .option]))
         view.addItem(item("Markdown Preview", #selector(NotepadDocument.toggleMarkdownPreview(_:)), "v", [.command, .shift]))
         view.addItem(.separator())
+        let zoom = NSMenu(title: "Zoom")
+        zoom.addItem(item("Zoom In", #selector(NotepadDocument.zoomIn(_:)), "+"))
+        let zoomInEquals = item("Zoom In", #selector(NotepadDocument.zoomIn(_:)), "=")   // ⌘= without Shift
+        zoomInEquals.isHidden = true
+        zoomInEquals.allowsKeyEquivalentWhenHidden = true
+        zoom.addItem(zoomInEquals)
+        zoom.addItem(item("Zoom Out", #selector(NotepadDocument.zoomOut(_:)), "-"))
+        zoom.addItem(item("Actual Size", #selector(NotepadDocument.actualSize(_:)), "0"))
+        let zoomItem = item("Zoom", nil)
+        zoomItem.submenu = zoom
+        view.addItem(zoomItem)
         add(view, "View", to: main)
 
         // Window
