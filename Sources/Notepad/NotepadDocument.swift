@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelegate {
     private var text = ""
@@ -11,6 +12,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var textView: NSTextView!
     private var scrollView: NSScrollView!
     private var split: NSSplitView!               // text on the left, Markdown preview on the right
+    private var outer: NSSplitView!               // notes sidebar on the left, then `split`
+    private var sidebar: NSView!
+    private let sidebarState = SidebarState()
     private var preview: MarkdownPreview?         // made the first time it's shown
     private var previewWork: DispatchWorkItem?
     private var statusBar: StatusBar!
@@ -27,6 +31,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// This tab's zoom, in percent (100 = the chosen font size). Not saved: each tab starts at 100%.
     private var zoom = 100
     static let zoomSteps = [10, 25, 50, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
+    static let zoomRange = 10...500
+    private var pinchStartZoom: Int?
 
     override class var autosavesInPlace: Bool { false }
 
@@ -80,6 +86,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.typingAttributes[.foregroundColor] = NSColor.textColor
         tv.delegate = self
         tv.lineBreak = lineEnding.characters
+        tv.onPinch = { [weak self] scale, phase in self?.pinched(scale, phase) }
         textView = tv
 
         scrollView.documentView = tv
@@ -100,13 +107,33 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         split.dividerStyle = .thin
         split.autoresizingMask = [.width, .height]
         split.addArrangedSubview(scrollView)
-        content.addSubview(split)
+        // Notes sidebar on the left; it keeps its width as the window resizes.
+        outer = NSSplitView(frame: content.bounds)
+        outer.isVertical = true
+        outer.dividerStyle = .thin
+        outer.autoresizingMask = [.width, .height]
+        sidebarState.currentFile = fileURL
+        sidebarState.open = { url in
+            NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+                if let error { NSApp.presentError(error) }
+            }
+        }
+        sidebar = NSHostingView(rootView: NotesSidebarView(state: sidebarState))
+        sidebar.frame = NSRect(x: 0, y: 0, width: Self.sidebarWidth, height: content.bounds.height)
+        sidebar.isHidden = true                    // shown by applySidebar, which also sets the divider
+        outer.addArrangedSubview(sidebar)
+        outer.addArrangedSubview(split)
+        outer.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
+        outer.setHoldingPriority(NSLayoutConstraint.Priority(250), forSubviewAt: 1)
+        content.addSubview(outer)
         content.addSubview(statusBar)
         window.contentView = content
         applyStatusBar(Settings.statusBar)
+        applySidebar()
         applyPreview()
         applyWordWrap(Settings.wordWrap)
 
+        window.addTitlebarAccessoryViewController(Self.sidebarButton())
         let controller = NotepadWindowController(window: window)
         addWindowController(controller)
         controller.startTintingTitleBar()
@@ -132,6 +159,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         // Coming back to a tab: has another app changed its file meanwhile?
         keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window,
                                                              queue: .main) { [weak self] _ in self?.checkForOutsideChange() }
+        // Leaving a tab (or the app): autosave it now rather than in a moment.
+        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
+                                                                queue: .main) { [weak self] _ in self?.autosaveNow() }
     }
 
     /// Windows Notepad's .LOG trick: a file starting with .LOG gets the time and date added at the end on opening.
@@ -151,10 +181,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     private func applyStatusBar(_ show: Bool) {
-        guard let content = split?.superview else { return }
+        guard let content = outer?.superview else { return }
         statusBar.isHidden = !show
         let h = show ? StatusBar.height : 0
-        split.frame = NSRect(x: 0, y: h, width: content.bounds.width, height: content.bounds.height - h)
+        outer.frame = NSRect(x: 0, y: h, width: content.bounds.width, height: content.bounds.height - h)
         if show { updateStatus() }
     }
 
@@ -233,6 +263,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private func textChanged() {
         draftOutOfDate = true
         SessionStore.shared.setNeedsSave()
+        scheduleAutosave()
         countWork?.cancel()
         selectionTotals = nil
         if (textView.textStorage?.length ?? 0) < 200_000 {
@@ -318,11 +349,13 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let old = encoding
         guard new != old else { return }
         encoding = new
+        autosaveFailed = false             // the usual fix for "can't be saved as ANSI": try again
         recordChange("Change Encoding") { $0.changeEncoding(to: old) }
     }
 
     private func recordChange(_ name: String, undo: @escaping (NotepadDocument) -> Void) {
         SessionStore.shared.setNeedsSave()
+        scheduleAutosave()
         undoManager?.registerUndo(withTarget: self, handler: undo)
         undoManager?.setActionName(name)
         updateStatus()
@@ -401,6 +434,15 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             ])
         }
         return data
+    }
+
+    /// Typing is one undo step until you pause or move. A save must end that step: otherwise
+    /// typing after the save joins the step from before it, the document never hears of a new
+    /// change, and the tab looks saved (closing and quitting wouldn't ask) while it isn't.
+    override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+                       completionHandler: @escaping (Error?) -> Void) {
+        textView?.breakUndoCoalescing()
+        super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
     }
 
     override func writableTypes(for saveOperation: NSDocument.SaveOperationType) -> [String] {
@@ -498,6 +540,48 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         applyWordWrap(Settings.wordWrap)
     }
 
+    // MARK: Notes sidebar
+
+    private static let sidebarWidth: CGFloat = 230
+
+    @objc func toggleNotesSidebar(_ sender: Any?) {
+        Settings.notesSidebar.toggle()
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.applySidebar() }
+    }
+
+    /// The button beside the window's close/minimise/zoom buttons that shows or hides the sidebar.
+    private static func sidebarButton() -> NSTitlebarAccessoryViewController {
+        let image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Show or hide the notes sidebar")!
+        let button = NSButton(image: image, target: nil, action: #selector(toggleNotesSidebar(_:)))  // goes to this tab's document
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.imageScaling = .scaleProportionallyUpOrDown
+        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        button.toolTip = "Show or Hide Notes Sidebar (⌃⌘S)"
+        button.frame = NSRect(x: 10, y: 0, width: 26, height: 22)
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
+        button.autoresizingMask = [.minYMargin, .maxYMargin]
+        holder.addSubview(button)
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = holder
+        accessory.layoutAttribute = .leading
+        return accessory
+    }
+
+    /// Shows or hides the notes sidebar to match the setting.
+    private func applySidebar() {
+        guard let outer, let sidebar else { return }
+        let show = Settings.notesSidebar
+        guard sidebar.isHidden == show else { return }
+        sidebar.isHidden = !show
+        outer.adjustSubviews()
+        if show {
+            outer.setPosition(min(Self.sidebarWidth, outer.bounds.width / 2), ofDividerAt: 0)
+            NotesFolder.shared.update()
+        }
+        applyWordWrap(Settings.wordWrap)
+    }
+
     private func renderPreview() {
         guard let preview, !preview.isHidden, let tv = textView else { return }
         let folder = fileURL?.deletingLastPathComponent()
@@ -523,6 +607,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             DispatchQueue.main.async { [weak self] in
                 self?.renderPreview()
                 self?.watchFile()
+                self?.sidebarState.currentFile = self?.fileURL
+                NotesFolder.shared.update()             // Save As can be the first file in a new folder
                 SessionStore.shared.setNeedsSave()
             }
         }
@@ -629,6 +715,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             menuItem.state = Settings.showInvisibles ? .on : .off
             return true
         }
+        if menuItem.action == #selector(toggleNotesSidebar(_:)) {
+            menuItem.state = Settings.notesSidebar ? .on : .off
+            return true
+        }
         if menuItem.action == #selector(toggleMarkdownPreview(_:)) {
             menuItem.state = Settings.markdownPreview ? .on : .off
             return true
@@ -675,6 +765,33 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         if let value = Int(sender.title.dropLast()) { applyZoom(value) }
     }
 
+    /// Pinch to zoom: follows your fingers in 5% steps, keeping the line at the top of the
+    /// window in place; ⌘+ and ⌘− then step on from wherever the pinch left off.
+    private func pinched(_ scale: CGFloat, _ phase: NSEvent.Phase) {
+        guard let tv = textView, let layout = tv.layoutManager, let container = tv.textContainer else { return }
+        if phase.contains(.began) || pinchStartZoom == nil { pinchStartZoom = zoom }
+        let target = Int((CGFloat(pinchStartZoom!) * scale / 5).rounded()) * 5
+        let value = min(max(target, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        if value != zoom {
+            // The character at the top of the window stays at the top.
+            let visible = tv.visibleRect          // in the text view's own coordinates
+            let topGlyph = layout.glyphIndex(for: NSPoint(x: 0, y: visible.minY - tv.textContainerOrigin.y), in: container)
+            let topChar = layout.characterIndexForGlyph(at: topGlyph)
+            zoom = value
+            tv.font = zoomedFont
+            ruler?.refresh()
+            let glyph = layout.glyphIndexForCharacter(at: topChar)
+            let y = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + tv.textContainerOrigin.y
+            tv.scroll(NSPoint(x: visible.minX, y: max(0, y)))
+            updateStatus()
+        }
+        if phase.contains(.ended) || phase.contains(.cancelled) {
+            pinchStartZoom = nil
+            applyWordWrap(Settings.wordWrap)
+            SessionStore.shared.setNeedsSave()
+        }
+    }
+
     private func applyZoom(_ value: Int) {
         guard value != zoom, let tv = textView else { return }
         zoom = value
@@ -708,13 +825,14 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// Before the window is made: the unsaved text and settings from last time (nil text: keep the file's).
     func restoreSession(text draft: String?, encoding: TextEncoding?, lineEnding: LineEnding?, zoom: Int) {
         isRestored = true
-        if Self.zoomSteps.contains(zoom) { self.zoom = zoom }
+        if Self.zoomRange.contains(zoom) { self.zoom = zoom }
         guard let draft else { return }
         text = draft
         if let encoding { self.encoding = encoding }
         if let lineEnding { self.lineEnding = lineEnding }
         updateChangeCount(.changeDone)     // still unsaved: closing the tab asks, as before
         draftOutOfDate = true              // this tab's draft has a new name: write it at the next save
+        scheduleAutosave()                 // left unsaved last time: autosave it now if that's on
     }
 
     func restoreSelection(_ range: NSRange) {
@@ -727,11 +845,71 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     override func updateChangeCount(_ change: NSDocument.ChangeType) {
         super.updateChangeCount(change)
         SessionStore.shared.setNeedsSave()
+        if change == .changeCleared {
+            NotesFolder.shared.setNeedsReload()   // saved: new date and first lines
+            autosaveFailed = false
+        }
+    }
+
+    // MARK: Autosave (Settings: "Save changes automatically")
+
+    private var autosaveWork: DispatchWorkItem?
+    private var resignObserver: NSObjectProtocol?
+    /// The last autosave failed (say, characters the encoding can't hold): don't keep trying, and
+    /// telling, on every pause in typing. Cleared by a save that works or a change of encoding.
+    private var autosaveFailed = false
+    static let autosaveDelay: TimeInterval = 2
+
+    /// A tab with a file saves itself a couple of seconds after typing stops. Untitled tabs
+    /// keep using drafts until they're saved once.
+    func scheduleAutosave() {
+        autosaveWork?.cancel()
+        guard Settings.autosave, fileURL != nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.autosaveNow() }
+        autosaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.autosaveDelay, execute: work)
+    }
+
+    /// Saves now if autosave is on and there's something to save. Undo still works afterwards.
+    func autosaveNow() {
+        autosaveWork?.cancel()
+        guard Settings.autosave, isDocumentEdited, !autosaveFailed, let url = fileURL, let type = fileType,
+              let window = windowControllers.first?.window, window.attachedSheet == nil else { return }
+        if textView?.hasMarkedText() == true { return scheduleAutosave() }   // mid-way through typing an accented letter
+        // Never save over a change another app just made: if there is one, this asks first.
+        checkForOutsideChange()
+        guard !askingAboutChange, isDocumentEdited else { return }
+        save(to: url, ofType: type, for: .saveOperation) { [weak self] error in
+            guard let self, let error else { return }
+            self.autosaveFailed = true
+            self.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+        }
+    }
+
+    /// For quitting: write every autosaving tab straight away, without waiting. False if it failed.
+    func autosaveBeforeQuitting() -> Bool {
+        autosaveWork?.cancel()
+        guard Settings.autosave, isDocumentEdited, !autosaveFailed, let url = fileURL, let type = fileType else { return true }
+        let disk = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        if let disk, let known = fileModificationDate, abs(disk.timeIntervalSince(known)) > 0.001 {
+            return false   // changed by another app since: keep both (the draft keeps this tab's text)
+        }
+        do {
+            textView?.breakUndoCoalescing()
+            try writeSafely(to: url, ofType: type, for: .saveOperation)
+            fileModificationDate = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            updateChangeCount(.changeCleared)
+            return true
+        } catch {
+            return false
+        }
     }
 
     override func close() {
+        autosaveWork?.cancel()
         watcher = nil
         if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
         super.close()
         SessionStore.shared.setNeedsSave()
     }

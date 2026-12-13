@@ -26,6 +26,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "showInvisibles") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "showInvisibles") }
     }
+    /// The notes sidebar (thumbnails of the files in the notes folder): on unless turned off.
+    static var notesSidebar: Bool {
+        get { UserDefaults.standard.object(forKey: "notesSidebar") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "notesSidebar") }
+    }
     static var markdownPreview: Bool {
         get { UserDefaults.standard.object(forKey: "markdownPreview") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "markdownPreview") }
@@ -36,6 +41,11 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: "restoreTabs") }
     }
     /// Where the Save panel starts for a new file (nil: wherever you last saved).
+    /// Tabs with a file save themselves a moment after you stop typing. Off unless turned on.
+    static var autosave: Bool {
+        get { UserDefaults.standard.object(forKey: "autosave") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "autosave") }
+    }
     static var defaultFolder: String? {
         get { UserDefaults.standard.string(forKey: "defaultFolder") }
         set { UserDefaults.standard.set(newValue, forKey: "defaultFolder") }
@@ -250,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // View
         let view = NSMenu(title: "View")
+        view.addItem(item("Notes Sidebar", #selector(NotepadDocument.toggleNotesSidebar(_:)), "s", [.command, .control]))
         view.addItem(item("Status Bar", #selector(NotepadDocument.toggleStatusBar(_:)), "/"))
         view.addItem(item("Line Numbers", #selector(NotepadDocument.toggleLineNumbers(_:)), "l", [.command, .option]))
         view.addItem(item("Show Invisibles", #selector(NotepadDocument.toggleInvisibles(_:)), "i", [.command, .option]))

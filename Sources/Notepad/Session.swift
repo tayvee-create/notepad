@@ -221,6 +221,8 @@ final class SessionStore {
 final class NotepadDocumentController: NSDocumentController {
     override func reviewUnsavedDocuments(withAlertTitle title: String?, cancellable: Bool, delegate: Any?,
                                          didReviewAllSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        // Autosaving tabs are written first, so their files are up to date and nothing asks about them.
+        for case let doc as NotepadDocument in documents { _ = doc.autosaveBeforeQuitting() }
         guard SessionStore.shared.isEnabled, SessionStore.shared.saveForQuit() else {
             return super.reviewUnsavedDocuments(withAlertTitle: title, cancellable: cancellable, delegate: delegate,
                                                 didReviewAllSelector: didReviewAllSelector, contextInfo: contextInfo)

@@ -6,6 +6,17 @@ final class NotepadTextView: NSTextView {
     /// text is converted to it, so editing doesn't mix line break styles into the file.
     var lineBreak = "\n"
 
+    /// Trackpad pinch: called with the gesture's total scale so far (1 = no change) and its phase.
+    var onPinch: ((CGFloat, NSEvent.Phase) -> Void)?
+    private var pinchScale: CGFloat = 1
+
+    override func magnify(with event: NSEvent) {
+        guard let onPinch else { return super.magnify(with: event) }
+        if event.phase.contains(.began) { pinchScale = 1 }
+        pinchScale = max(0.05, pinchScale * (1 + event.magnification))
+        onPinch(pinchScale, event.phase)
+    }
+
     override func insertNewline(_ sender: Any?) {
         insertText(lineBreak, replacementRange: selectedRange())
     }

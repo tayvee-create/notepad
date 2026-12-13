@@ -72,6 +72,7 @@ final class SettingsWindowController: NSWindowController {
 private struct SettingsView: View {
     @State private var folder = SaveLocation.folder
     @State private var restoreTabs = Settings.restoreTabs
+    @State private var autosave = Settings.autosave
     @State private var problem: String?
 
     private var inICloud: Bool {
@@ -114,6 +115,16 @@ private struct SettingsView: View {
             }
 
             Section {
+                Toggle("Save changes automatically", isOn: Binding(get: { autosave }, set: setAutosave))
+            } footer: {
+                Text(autosave
+                     ? "Files are saved a couple of seconds after you stop typing, and when you switch tabs or quit. "
+                       + "Undo still works. New untitled tabs are kept as drafts until you save them once."
+                     : "Files change only when you save (⌘S). Unsaved text is still kept safe on this Mac.")
+                    .foregroundStyle(.secondary).font(.callout)
+            }
+
+            Section {
                 Toggle("Reopen tabs at launch", isOn: Binding(get: { restoreTabs }, set: setRestoreTabs))
             } header: {
                 Text("Tabs")
@@ -129,6 +140,13 @@ private struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func setAutosave(_ on: Bool) {
+        autosave = on
+        Settings.autosave = on
+        // Turning it on saves what's waiting straight away.
+        if on { for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.autosaveNow() } }
+    }
+
     private func setRestoreTabs(_ on: Bool) {
         restoreTabs = on
         Settings.restoreTabs = on
@@ -140,6 +158,7 @@ private struct SettingsView: View {
         SaveLocation.folder = url
         folder = url
         problem = nil
+        NotesFolder.shared.update()       // the sidebar shows the new folder
     }
 
     private func useICloud() {
