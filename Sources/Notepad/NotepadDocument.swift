@@ -128,6 +128,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.setSelectedRange(NSRange(location: 0, length: 0))
         if fileURL != nil, !isRestored, text.hasPrefix(".LOG") { appendLogTimeStamp() }
         updateStatus()
+        watchFile()
+        // Coming back to a tab: has another app changed its file meanwhile?
+        keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window,
+                                                             queue: .main) { [weak self] _ in self?.checkForOutsideChange() }
     }
 
     /// Windows Notepad's .LOG trick: a file starting with .LOG gets the time and date added at the end on opening.
@@ -407,6 +411,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         savePanel.allowedContentTypes = [.plainText]
         savePanel.allowsOtherFileTypes = true
         savePanel.isExtensionHidden = false
+        // A new file starts in the default folder (Settings), e.g. iCloud Drive › Notepad.
+        if fileURL == nil, let folder = SaveLocation.usableFolder { savePanel.directoryURL = folder }
         return true
     }
 
@@ -516,6 +522,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         didSet {
             DispatchQueue.main.async { [weak self] in
                 self?.renderPreview()
+                self?.watchFile()
                 SessionStore.shared.setNeedsSave()
             }
         }
@@ -723,8 +730,87 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     override func close() {
+        watcher = nil
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
         super.close()
         SessionStore.shared.setNeedsSave()
+    }
+
+    // MARK: Changes made by other apps
+
+    private var watcher: FileWatcher?
+    private var watchedURL: URL?
+    private var keyObserver: NSObjectProtocol?
+    private var askingAboutChange = false
+
+    /// Watches this tab's file (again, after Save As or a move) for changes made outside Notepad.
+    private func watchFile() {
+        guard textView != nil, fileURL != watchedURL || watcher == nil else { return }
+        watchedURL = fileURL
+        watcher = fileURL.map { FileWatcher(url: $0) { [weak self] in self?.checkForOutsideChange() } }
+    }
+
+    /// Coordinated changes (other apps that tell the system they're writing) arrive here too.
+    override func presentedItemDidChange() {
+        super.presentedItemDidChange()
+        DispatchQueue.main.async { [weak self] in self?.checkForOutsideChange() }
+    }
+
+    /// If the file on disk is newer than what this tab shows: reload it, keeping your place,
+    /// or, if the tab has unsaved changes, ask which version to keep. A deleted file is left
+    /// alone (the tab keeps its text; saving puts the file back).
+    func checkForOutsideChange() {
+        guard let url = fileURL, let type = fileType, textView != nil, !askingAboutChange,
+              let known = fileModificationDate,
+              let disk = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+              abs(disk.timeIntervalSince(known)) > 0.001,   // dates kept in the session lose a little precision
+              let data = try? Data(contentsOf: url) else { return }
+        // Same bytes (touched, or our own save): nothing to do.
+        if let mine = try? self.data(ofType: type), mine == data {
+            fileModificationDate = disk
+            return
+        }
+        if !isDocumentEdited {
+            reloadFromDisk(url, type: type, modified: disk)
+            return
+        }
+        guard let window = windowControllers.first?.window else { return }
+        askingAboutChange = true
+        let alert = NSAlert()
+        alert.messageText = "“\(displayName ?? url.lastPathComponent)” was changed by another app."
+        alert.informativeText = "This tab has unsaved changes. Reload the file to see the other app's version "
+            + "(your unsaved changes here will be lost), or keep your version and save it over theirs later."
+        alert.addButton(withTitle: "Keep My Version")
+        alert.addButton(withTitle: "Reload")
+        alert.buttons[1].hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            self.askingAboutChange = false
+            if response == .alertSecondButtonReturn {
+                self.reloadFromDisk(url, type: type, modified: disk)
+            } else {
+                self.fileModificationDate = disk     // don't ask again about this version; Save won't warn
+            }
+            self.checkForOutsideChange()             // in case it changed again while we were asking
+        }
+    }
+
+    /// Reload from disk (not undoable), keeping the caret and scroll position where they can be.
+    private func reloadFromDisk(_ url: URL, type: String, modified: Date) {
+        guard let tv = textView else { return }
+        let selection = tv.selectedRange()
+        let origin = scrollView.contentView.bounds.origin
+        do {
+            try revert(toContentsOf: url, ofType: type)
+        } catch {
+            return   // unreadable mid-write: the watcher calls again once the writer is done
+        }
+        fileModificationDate = modified
+        let length = (tv.string as NSString).length
+        let loc = min(selection.location, length)
+        tv.setSelectedRange(NSRange(location: loc, length: min(selection.length, length - loc)))
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     // MARK: Text changes

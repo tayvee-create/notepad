@@ -35,6 +35,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "restoreTabs") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "restoreTabs") }
     }
+    /// Where the Save panel starts for a new file (nil: wherever you last saved).
+    static var defaultFolder: String? {
+        get { UserDefaults.standard.string(forKey: "defaultFolder") }
+        set { UserDefaults.standard.set(newValue, forKey: "defaultFolder") }
+    }
     static var font: NSFont {
         get {
             let d = UserDefaults.standard
@@ -51,7 +56,7 @@ enum Settings {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         _ = NotepadDocumentController()   // the first one made becomes the shared controller
         NSWindow.allowsAutomaticWindowTabbing = true
@@ -75,15 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return .terminateNow
     }
 
-    @objc func toggleRestoreTabs(_ sender: Any?) {
-        Settings.restoreTabs.toggle()
-        SessionStore.shared.isEnabled = Settings.restoreTabs
-        if Settings.restoreTabs { SessionStore.shared.setNeedsSave() } else { SessionStore.shared.clear() }
+    /// Back from another app: check every open file for changes made meanwhile.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.checkForOutsideChange() }
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(toggleRestoreTabs(_:)) { menuItem.state = Settings.restoreTabs ? .on : .off }
-        return true
+    @objc func showSettings(_ sender: Any?) {
+        SettingsWindowController.shared.show()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -164,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = NSMenu()
         appMenu.addItem(item("About Notepad", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("Reopen Tabs at Launch", #selector(AppDelegate.toggleRestoreTabs(_:))))
+        appMenu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         appMenu.addItem(.separator())
         let services = NSMenu()
         let servicesItem = item("Services", nil)

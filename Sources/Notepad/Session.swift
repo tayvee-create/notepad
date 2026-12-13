@@ -19,6 +19,7 @@ final class SessionStore {
         var lineEnding: String
         var zoom: Int
         var selection: [Int]       // location, length
+        var modified: Double?      // the file's date when its draft was taken (to spot changes made while quit)
     }
     private struct Window: Codable {
         var frame: String
@@ -89,7 +90,8 @@ final class SessionStore {
             let sel = doc.sessionSelection
             return Tab(path: doc.fileURL?.path, draft: draft, encoding: doc.sessionEncoding.rawValue,
                        lineEnding: doc.sessionLineEnding.rawValue, zoom: doc.sessionZoom,
-                       selection: [sel.location, sel.length])
+                       selection: [sel.location, sel.length],
+                       modified: draft == nil ? nil : doc.fileModificationDate?.timeIntervalSince1970)
         }
 
         // Windows front to back; each window's tabs in the order they're shown.
@@ -204,6 +206,11 @@ final class SessionStore {
                            encoding: TextEncoding(rawValue: tab.encoding),
                            lineEnding: LineEnding(rawValue: tab.lineEnding),
                            zoom: tab.zoom)
+        // Unsaved text over a file another app changed while Notepad was quit: let the usual
+        // "changed by another app" question come up for it.
+        if draftText != nil, let modified = tab.modified, doc.fileURL != nil {
+            doc.fileModificationDate = Date(timeIntervalSince1970: modified)
+        }
         dc.addDocument(doc)
         return doc
     }
