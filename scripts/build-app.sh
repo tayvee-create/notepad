@@ -5,7 +5,7 @@
 #   --dist     universal (Apple silicon + Intel) build, packed as build/Notepad-<version>.dmg for download
 set -e
 cd "$(dirname "$0")/.."
-VERSION="1.0"
+VERSION="1.1"
 BUILD_DIR="$HOME/Library/Caches/NotepadBuild"
 if [[ "$1" == "--dist" ]]; then
   swift build -c release --arch arm64 --arch x86_64 --scratch-path "$BUILD_DIR-universal"
@@ -31,7 +31,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>Notepad</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
