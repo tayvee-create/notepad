@@ -13,19 +13,13 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 
 **[⬇ Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest/download/Notepad.dmg)**: free, signed and notarised, for macOS 13 or later.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="Notepad with two tabs open, line numbers, a blue title bar and the status bar" width="800">
-</picture>
+<img src="docs/screenshot.png" alt="Notepad with two tabs open, line numbers, a blue title bar and the status bar" width="800">
 
-<details>
-<summary>Light and Dark Mode side by side</summary>
+With the notes sidebar, formatting toolbar and Markdown preview turned on, in Light and Dark:
 
 | Light | Dark |
 |---|---|
-| <img src="docs/screenshot-light.png" alt="Notepad in Light Mode" width="400"> | <img src="docs/screenshot-dark.png" alt="Notepad in Dark Mode" width="400"> |
-
-</details>
+| <img src="docs/screenshot-light.png" alt="Notepad with the notes sidebar, formatting toolbar and Markdown preview, in Light Mode" width="400"> | <img src="docs/screenshot-dark.png" alt="Notepad with the notes sidebar, formatting toolbar and Markdown preview, in Dark Mode" width="400"> |
 
 ## Download
 
