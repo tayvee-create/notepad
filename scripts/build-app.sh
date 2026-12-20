@@ -9,7 +9,7 @@
 #              NOTEPAD_SIGN_ID / NOTEPAD_NOTARY_PROFILE override the certificate / credentials profile.
 set -e
 cd "$(dirname "$0")/.."
-VERSION="1.3"
+VERSION="1.4"
 BUILD_DIR="$HOME/Library/Caches/NotepadBuild"
 if [[ "$1" == "--dist" ]]; then
   swift build -c release --arch arm64 --arch x86_64 --scratch-path "$BUILD_DIR-universal"
