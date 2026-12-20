@@ -2,6 +2,8 @@
 
 A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, tabs, line numbers and a status bar. Native Swift + AppKit, no dependencies.
 
+**[⬇ Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest/download/Notepad.dmg)**: free, signed and notarised, for macOS 13 or later.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
   <img src="docs/screenshot-light.png" alt="Notepad with two tabs open, line numbers, a blue title bar and the status bar" width="800">
@@ -18,7 +20,7 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 
 ## Download
 
-**[Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest)**: get the `.dmg` from the latest release. It runs on macOS 13 Ventura or later, on Apple silicon and Intel Macs.
+**[⬇ Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest/download/Notepad.dmg)** (always the latest version). It runs on macOS 13 Ventura or later, on Apple silicon and Intel Macs. Release notes and older versions are on the [Releases page](https://github.com/tayvee-create/notepad/releases).
 
 1. Open the `.dmg` and drag Notepad onto the Applications folder.
 2. Open Notepad. It's signed and notarised by Apple, so it opens straight away with no security warning.

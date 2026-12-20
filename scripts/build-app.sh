@@ -101,4 +101,8 @@ if [[ "$1" == "--dist" ]]; then
     spctl --assess --type open --context context:primary-signature --verbose "$DMG"
     echo "Notarised $PWD/$DMG"
   fi
+  # Same file under a name that never changes, so the README's link to
+  # releases/latest/download/Notepad.dmg always gets the newest version.
+  cp "$DMG" build/Notepad.dmg
+  echo "Attach both to the release: gh release upload v$VERSION $DMG build/Notepad.dmg"
 fi
