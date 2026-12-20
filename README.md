@@ -7,7 +7,8 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 - **Tabs that come back**: every tab, unsaved text included, reopens at launch
 - **Notes sidebar**: your notes as cards with name, date and first lines; **search every note** (⇧⌘F), and right-click to rename, duplicate or trash
 - **iCloud Drive folder**, **autosave** (new notes are saved and named for you), and **live reload** when other apps change a file
-- **Zoom** with ⌘+/⌘− or a trackpad pinch
+- **Zoom** with ⌘+/⌘−, a trackpad pinch, or ⌘ + scroll as in Word
+- **Light, Dark or Auto**: choose in View › Appearance
 - **Keeps files exactly as they were**: UTF-8, UTF-16 and ANSI, original line endings
 
 **[⬇ Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest/download/Notepad.dmg)**: free, signed and notarised, for macOS 13 or later.
@@ -61,12 +62,13 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Edit > Copy as Rich Text (⇧⌘C, also on the toolbar): copies the selection, or the whole note, formatted, so it pastes with headings, bold and real lists into Mail, Pages, Word or Messages (plain-text apps get the Markdown)
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
+- View > Appearance: Auto (Match System, the default; switches when the Mac does), Light or Dark, for the whole app; remembered
 - White editing area that follows Light/Dark Mode automatically
 - Status bar (View > Status Bar, ⌘/; remembered): Ln/Col, words and characters ("x of y" for a selection), zoom, line ending and encoding — click either of the last two to change how the file saves (⌘Z undoes the change)
 - Tabs: tab bar always shown Safari-style with a + button; File > New Tab (⌘N), New Window (⇧⌘N); files opened together join one window
 - Title bar painted with the icon's blue gradient (`TitleBarTint.swift`: a view slotted behind the title and buttons, since AppKit has no title bar colour setting); navy in Dark Mode. Tabs stay system grey
 - Drag files onto the text to open them in new tabs
-- View > Zoom: Zoom In (⌘+ or ⌘=), Zoom Out (⌘−), Actual Size (⌘0), or pinch on the trackpad (in 5% steps), from 10% to 500%. Each tab zooms on its own; the zoom level shows in the status bar, where clicking it offers preset sizes. Printing and the saved file aren't affected
+- View > Zoom: Zoom In (⌘+ or ⌘=), Zoom Out (⌘−), Actual Size (⌘0), or pinch on the trackpad (in 5% steps), or hold ⌘ or ⌃ and scroll (the mouse wheel, or two fingers up and down on the trackpad; up zooms in), from 10% to 500%. Each tab zooms on its own; the zoom level shows in the status bar, where clicking it offers preset sizes. Printing and the saved file aren't affected
 - Notes sidebar (the sidebar button next to the window buttons, View > Notes Sidebar, or ⌃⌘S; on by default; remembered): a card for each text file in your notes folder (the default folder from Settings, e.g. iCloud Drive › Notepad, or else the front file's folder) with its name, date and time, and first lines, newest first. Click a card to open the note (or go to its tab); the open note is highlighted. Updates as files are added, saved or deleted, also by other apps and devices
 - Search all notes (the box at the top of the sidebar, or Edit > Search All Notes…, ⇧⌘F): searches the name and text of every note in the folder as you type, ignoring capitals and accents; with several words, a note must contain them all. Each result shows the matching line with the words highlighted; click it (or press Return for the first) to open the note at the first match. Esc clears the search
 - Right-click a note card: Open, Rename… (as in Finder: the extension is kept if you leave it off; an open tab follows the new name), Duplicate ("House copy.txt"), Show in Finder, Move to Trash (an open tab closes; asks first if it has unsaved changes)

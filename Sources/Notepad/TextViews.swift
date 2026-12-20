@@ -17,6 +17,30 @@ final class NotepadTextView: NSTextView {
         onPinch(pinchScale, event.phase)
     }
 
+    /// ⌘ or ⌃ with the scroll wheel or a two-finger swipe: zoom in (+1) or out (−1), as in Word.
+    var onZoomStep: ((Int) -> Void)?
+    private var zoomScroll: CGFloat = 0
+    /// How far fingers travel on a trackpad for one zoom step.
+    static let zoomScrollStep: CGFloat = 24
+
+    override func scrollWheel(with event: NSEvent) {
+        let held = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard let onZoomStep, !held.isEmpty, held.isSubset(of: [.command, .control]) else {
+            return super.scrollWheel(with: event)
+        }
+        guard event.momentumPhase.isEmpty else { return }       // no coasting on after the fingers lift
+        // The way the wheel or fingers actually moved (up = zoom in), whatever the scroll direction setting.
+        let up = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        if event.hasPreciseScrollingDeltas {
+            if event.phase.contains(.began) { zoomScroll = 0 }
+            zoomScroll += up
+            while zoomScroll >= Self.zoomScrollStep { zoomScroll -= Self.zoomScrollStep; onZoomStep(1) }
+            while zoomScroll <= -Self.zoomScrollStep { zoomScroll += Self.zoomScrollStep; onZoomStep(-1) }
+        } else if up != 0 {
+            onZoomStep(up > 0 ? 1 : -1)                         // a mouse wheel: one step a notch
+        }
+    }
+
     override func insertNewline(_ sender: Any?) {
         insertText(lineBreak, replacementRange: selectedRange())
     }

@@ -6,30 +6,34 @@ import AppKit
 /// The tab bar underneath is left in the normal system grey.
 enum TitleBarTint {
     static func apply(to window: NSWindow?) {
+        // The background sits inside the title bar view on some versions of macOS and beside it
+        // (in their shared container) on others; the gradient goes just above it either way.
         guard let frameView = window?.contentView?.superview,
               let titlebar = find("NSTitlebarView", in: frameView),
               let background = titlebar.subviews.first(where: { name($0) == "NSTitlebarBackgroundView" })
+                ?? titlebar.superview?.subviews.first(where: { name($0) == "NSTitlebarBackgroundView" }),
+              let host = background.superview
         else { return }
 
         // Title strip = the title bar minus the tab bar accessory along its bottom.
         let accessoryHeight = titlebar.subviews
             .filter { $0.subviews.contains { name($0) == "NSTitlebarAccessoryContainerView" } }
             .map(\.frame.height).max() ?? 0
-        let strip = NSRect(x: 0, y: accessoryHeight, width: titlebar.bounds.width,
-                           height: titlebar.bounds.height - accessoryHeight)
+        let strip = host.convert(NSRect(x: 0, y: accessoryHeight, width: titlebar.bounds.width,
+                                        height: titlebar.bounds.height - accessoryHeight), from: titlebar)
 
-        if let existing = titlebar.subviews.first(where: { $0 is GradientView }) {
+        if let existing = host.subviews.first(where: { $0 is GradientView }) {
             if existing.frame != strip { existing.frame = strip }
             existing.needsDisplay = true
             return
         }
         // Sit above the background and its blur layer, below the title text and buttons.
-        let index = titlebar.subviews.firstIndex(of: background)!
-        let next = titlebar.subviews.dropFirst(index + 1).first
+        let index = host.subviews.firstIndex(of: background)!
+        let next = host.subviews.dropFirst(index + 1).first
         let anchor = (next?.layer.map { "\(type(of: $0))" } == "CABackdropLayer") ? next! : background
         let gradient = GradientView(frame: strip)
         gradient.autoresizingMask = [.width, .minYMargin]
-        titlebar.addSubview(gradient, positioned: .above, relativeTo: anchor)
+        host.addSubview(gradient, positioned: .above, relativeTo: anchor)
     }
 
     private static func name(_ v: NSView) -> String { NSStringFromClass(type(of: v)) }

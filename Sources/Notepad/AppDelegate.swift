@@ -31,6 +31,22 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "notesSidebar") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "notesSidebar") }
     }
+    /// Light, Dark, or Auto (follow the Mac's own setting, switching when it does).
+    enum Appearance: String, CaseIterable {
+        case auto, light, dark
+        var title: String { ["auto": "Auto (Match System)", "light": "Light", "dark": "Dark"][rawValue]! }
+        var nsAppearance: NSAppearance? {
+            switch self {
+            case .auto: return nil
+            case .light: return NSAppearance(named: .aqua)
+            case .dark: return NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+    static var appearance: Appearance {
+        get { UserDefaults.standard.string(forKey: "appearance").flatMap(Appearance.init) ?? .auto }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "appearance") }
+    }
     /// The formatting toolbar (Format menu commands as buttons, above the text).
     static var formatBar: Bool {
         get { UserDefaults.standard.object(forKey: "formatBar") as? Bool ?? false }
@@ -77,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = NotepadDocumentController()   // the first one made becomes the shared controller
         NSWindow.allowsAutomaticWindowTabbing = true
         NSApp.mainMenu = buildMenu()
+        NSApp.appearance = Settings.appearance.nsAppearance
         // Testing aid: NOTEPAD_APPEARANCE=dark|light forces an appearance.
         switch ProcessInfo.processInfo.environment["NOTEPAD_APPEARANCE"] {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -99,6 +116,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Back from another app: check every open file for changes made meanwhile.
     func applicationDidBecomeActive(_ notification: Notification) {
         for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.checkForOutsideChange() }
+    }
+
+    /// View › Appearance (not named setAppearance: windows and views already answer to that,
+    /// so the menu's command would never reach here). The menu item's tag is the choice's place in `Settings.Appearance.allCases`.
+    @objc func chooseAppearance(_ sender: NSMenuItem) {
+        let all = Settings.Appearance.allCases
+        guard all.indices.contains(sender.tag) else { return }
+        Settings.appearance = all[sender.tag]
+        NSApp.appearance = Settings.appearance.nsAppearance
+        // AppKit may rebuild the title bars for the new look: paint them blue again.
+        DispatchQueue.main.async { for window in NSApp.windows { TitleBarTint.apply(to: window) } }
+    }
+
+    @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(chooseAppearance(_:)) {
+            menuItem.state = Settings.Appearance.allCases.firstIndex(of: Settings.appearance) == menuItem.tag ? .on : .off
+        }
+        return true
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -294,6 +329,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Formatting Toolbar", #selector(NotepadDocument.toggleFormatBar(_:)), "t", [.command, .option]))
         view.addItem(item("Markdown Preview", #selector(NotepadDocument.toggleMarkdownPreview(_:)), "v", [.command, .shift]))
         view.addItem(.separator())
+        let appearance = NSMenu(title: "Appearance")
+        for (i, choice) in Settings.Appearance.allCases.enumerated() {
+            let a = item(choice.title, #selector(AppDelegate.chooseAppearance(_:)))
+            a.tag = i
+            appearance.addItem(a)
+            if choice == .auto { appearance.addItem(.separator()) }
+        }
+        let appearanceItem = item("Appearance", nil)
+        appearanceItem.submenu = appearance
+        view.addItem(appearanceItem)
         let zoom = NSMenu(title: "Zoom")
         zoom.addItem(item("Zoom In", #selector(NotepadDocument.zoomIn(_:)), "+"))
         let zoomInEquals = item("Zoom In", #selector(NotepadDocument.zoomIn(_:)), "=")   // ⌘= without Shift

@@ -88,6 +88,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.delegate = self
         tv.lineBreak = lineEnding.characters
         tv.onPinch = { [weak self] scale, phase in self?.pinched(scale, phase) }
+        tv.onZoomStep = { [weak self] step in step > 0 ? self?.zoomIn(nil) : self?.zoomOut(nil) }
         textView = tv
 
         scrollView.documentView = tv
