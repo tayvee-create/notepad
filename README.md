@@ -21,7 +21,7 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 **[Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest)**: get the `.dmg` from the latest release. It runs on macOS 13 Ventura or later, on Apple silicon and Intel Macs.
 
 1. Open the `.dmg` and drag Notepad onto the Applications folder.
-2. The first time you open it, macOS says it can't verify the developer, because the app isn't notarised by Apple yet. Click Done, then go to System Settings › Privacy & Security, scroll down and click **Open Anyway** next to the Notepad message. You only need to do this once.
+2. Open Notepad. It's signed and notarised by Apple, so it opens straight away with no security warning.
 
 ### Make it your default text editor
 

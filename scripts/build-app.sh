@@ -2,7 +2,11 @@
 # Builds Notepad.app into ./build.
 #   --run      then open it
 #   --install  then replace /Applications/Notepad.app
-#   --dist     universal (Apple silicon + Intel) build, packed as build/Notepad-<version>.dmg for download
+#   --dist     universal (Apple silicon + Intel) build, packed as build/Notepad-<version>.dmg for download.
+#              With a "Developer ID Application" certificate in the keychain, the app and disk image are
+#              signed with it and notarised by Apple (credentials saved once with
+#              `xcrun notarytool store-credentials notepad-notary ...`), so downloads open with no warning.
+#              NOTEPAD_SIGN_ID / NOTEPAD_NOTARY_PROFILE override the certificate / credentials profile.
 set -e
 cd "$(dirname "$0")/.."
 VERSION="1.1"
@@ -49,7 +53,22 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+SIGN_ID=""
+if [[ "$1" == "--dist" ]]; then
+  SIGN_ID="${NOTEPAD_SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ { print $2; exit }')}"
+fi
+if [[ -n "$SIGN_ID" ]]; then
+  # Hardened runtime and a secure timestamp: both required for notarisation.
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  codesign --verify --strict --deep "$APP"
+  echo "Signed with $SIGN_ID"
+else
+  codesign --force --sign - "$APP" >/dev/null 2>&1 || true   # ad hoc: fine on this Mac
+  if [[ "$1" == "--dist" ]]; then
+    echo "WARNING: no Developer ID Application certificate found, so this download isn't notarised:"
+    echo "         macOS will say it can't verify Notepad until people click Open Anyway."
+  fi
+fi
 echo "Built $PWD/$APP"
 if [[ "$1" == "--run" ]]; then open "$APP"; fi
 if [[ "$1" == "--install" ]]; then
@@ -72,4 +91,14 @@ if [[ "$1" == "--dist" ]]; then
   hdiutil create -volname "Notepad $VERSION" -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev/null
   rm -rf "$STAGE"
   echo "Packed $PWD/$DMG"
+  if [[ -n "$SIGN_ID" ]]; then
+    PROFILE="${NOTEPAD_NOTARY_PROFILE:-notepad-notary}"
+    codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
+    echo "Sending to Apple for notarisation (usually a minute or two)…"
+    xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait | tee /dev/stderr | grep -q "status: Accepted" \
+      || { echo "Notarisation failed: see the log with xcrun notarytool log <id> --keychain-profile $PROFILE"; exit 1; }
+    xcrun stapler staple "$DMG"                     # so it checks out even offline
+    spctl --assess --type open --context context:primary-signature --verbose "$DMG"
+    echo "Notarised $PWD/$DMG"
+  fi
 fi
