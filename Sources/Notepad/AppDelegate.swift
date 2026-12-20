@@ -40,12 +40,13 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "restoreTabs") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "restoreTabs") }
     }
-    /// Where the Save panel starts for a new file (nil: wherever you last saved).
-    /// Tabs with a file save themselves a moment after you stop typing. Off unless turned on.
+    /// Tabs save themselves a moment after you stop typing; new notes get a file in the default
+    /// folder, named after their first line. On unless turned off.
     static var autosave: Bool {
-        get { UserDefaults.standard.object(forKey: "autosave") as? Bool ?? false }
+        get { UserDefaults.standard.object(forKey: "autosave") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "autosave") }
     }
+    /// Where the Save panel starts for a new file (nil: wherever you last saved).
     static var defaultFolder: String? {
         get { UserDefaults.standard.string(forKey: "defaultFolder") }
         set { UserDefaults.standard.set(newValue, forKey: "defaultFolder") }

@@ -860,11 +860,16 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var autosaveFailed = false
     static let autosaveDelay: TimeInterval = 2
 
-    /// A tab with a file saves itself a couple of seconds after typing stops. Untitled tabs
-    /// keep using drafts until they're saved once.
+    /// The file was made by autosave for a new note, so its name follows the note's first line
+    /// (until the tab is closed, or you choose a name with Save As).
+    private var autoNamed = false
+
+    /// A tab saves itself a couple of seconds after typing stops. A new note with some text gets a
+    /// file in the default folder (Settings), named after its first line; with no default folder
+    /// it stays a draft until it's saved once.
     func scheduleAutosave() {
         autosaveWork?.cancel()
-        guard Settings.autosave, fileURL != nil else { return }
+        guard Settings.autosave, fileURL != nil || SaveLocation.usableFolder != nil else { return }
         let work = DispatchWorkItem { [weak self] in self?.autosaveNow() }
         autosaveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.autosaveDelay, execute: work)
@@ -873,6 +878,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// Saves now if autosave is on and there's something to save. Undo still works afterwards.
     func autosaveNow() {
         autosaveWork?.cancel()
+        if fileURL == nil { return autosaveNewNote() }
+        if autoNamed, Settings.autosave, isDocumentEdited, textView?.hasMarkedText() != true { renameToFirstLine() }
         guard Settings.autosave, isDocumentEdited, !autosaveFailed, let url = fileURL, let type = fileType,
               let window = windowControllers.first?.window, window.attachedSheet == nil else { return }
         if textView?.hasMarkedText() == true { return scheduleAutosave() }   // mid-way through typing an accented letter
@@ -886,9 +893,80 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
     }
 
+    /// A new note's first save: into the default folder, named after its first line.
+    private func autosaveNewNote() {
+        guard Settings.autosave, !autosaveFailed, let window = windowControllers.first?.window,
+              window.attachedSheet == nil, let url = Self.newNoteURL(for: sessionText) else { return }
+        if textView?.hasMarkedText() == true { return scheduleAutosave() }
+        save(to: url, ofType: fileType ?? "public.plain-text", for: .saveAsOperation) { [weak self] error in
+            guard let self else { return }
+            if let error {
+                self.autosaveFailed = true
+                self.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+            } else {
+                self.autoNamed = true
+            }
+        }
+    }
+
+    /// A file name from a note's first line with any text: "House" → "House.txt" ("House 2.txt"
+    /// if that's taken), or nil if the note is blank or there's no default folder.
+    static func newNoteURL(for text: String, in folder: URL? = SaveLocation.usableFolder, keeping current: URL? = nil) -> URL? {
+        guard let folder, let name = noteName(for: text) else { return nil }
+        for n in 1...999 {
+            let url = folder.appendingPathComponent(n == 1 ? "\(name).txt" : "\(name) \(n).txt")
+            if url.standardizedFileURL == current?.standardizedFileURL { return url }
+            if !FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    /// The first line with any text, made safe for a file name and kept short.
+    static func noteName(for text: String) -> String? {
+        guard let line = text.split(whereSeparator: \.isNewline).lazy
+            .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) else { return nil }
+        var name = String(line.map { "/:\\".contains($0) || $0.isNewline || $0.asciiValue.map { $0 < 32 } == true ? "-" : $0 })
+        while name.hasPrefix(".") { name.removeFirst() }
+        if name.count > 60 { name = String(name.prefix(60)) }
+        name = name.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
+    /// An autosave-named note whose first line changed: rename its file to match.
+    private func renameToFirstLine() {
+        guard let url = fileURL, let wanted = Self.newNoteURL(for: sessionText, in: url.deletingLastPathComponent(), keeping: url),
+              wanted.standardizedFileURL != url.standardizedFileURL else { return }
+        do {
+            try FileManager.default.moveItem(at: url, to: wanted)
+            fileURL = wanted
+        } catch {
+            autoNamed = false     // leave the name as it is
+        }
+    }
+
+    /// Save As with a name you chose: stop renaming after the first line.
+    override func runModalSavePanel(for saveOperation: NSDocument.SaveOperationType, delegate: Any?,
+                                    didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        autoNamed = false
+        super.runModalSavePanel(for: saveOperation, delegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
+    }
+
     /// For quitting: write every autosaving tab straight away, without waiting. False if it failed.
     func autosaveBeforeQuitting() -> Bool {
         autosaveWork?.cancel()
+        if fileURL == nil {
+            guard Settings.autosave, !autosaveFailed, let url = Self.newNoteURL(for: sessionText) else { return true }
+            do {
+                try writeSafely(to: url, ofType: fileType ?? "public.plain-text", for: .saveAsOperation)
+                fileURL = url
+                fileModificationDate = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                updateChangeCount(.changeCleared)
+                return true
+            } catch {
+                return false
+            }
+        }
+        if autoNamed, isDocumentEdited { renameToFirstLine() }
         guard Settings.autosave, isDocumentEdited, !autosaveFailed, let url = fileURL, let type = fileType else { return true }
         let disk = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         if let disk, let known = fileModificationDate, abs(disk.timeIntervalSince(known)) > 0.001 {

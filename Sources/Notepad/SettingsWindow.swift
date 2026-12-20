@@ -119,7 +119,7 @@ private struct SettingsView: View {
             } footer: {
                 Text(autosave
                      ? "Files are saved a couple of seconds after you stop typing, and when you switch tabs or quit. "
-                       + "Undo still works. New untitled tabs are kept as drafts until you save them once."
+                       + "Undo still works. New notes are saved in the default folder, named after their first line."
                      : "Files change only when you save (⌘S). Unsaved text is still kept safe on this Mac.")
                     .foregroundStyle(.secondary).font(.callout)
             }
