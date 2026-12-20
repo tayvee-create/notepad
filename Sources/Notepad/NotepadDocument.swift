@@ -18,6 +18,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var preview: MarkdownPreview?         // made the first time it's shown
     private var previewWork: DispatchWorkItem?
     private var statusBar: StatusBar!
+    private var formatBar: FormatBar!
     private var ruler: LineNumberRuler!
     private let lines = LineIndex()
     private var statusPending = false
@@ -125,15 +126,21 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         outer.addArrangedSubview(split)
         outer.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
         outer.setHoldingPriority(NSLayoutConstraint.Priority(250), forSubviewAt: 1)
+        formatBar = FormatBar(frame: NSRect(x: 0, y: content.bounds.height - FormatBar.height,
+                                            width: content.bounds.width, height: FormatBar.height))
+        formatBar.autoresizingMask = [.width, .minYMargin]
+        formatBar.setTarget(self)
         content.addSubview(outer)
         content.addSubview(statusBar)
+        content.addSubview(formatBar)
         window.contentView = content
         applyStatusBar(Settings.statusBar)
+        applyFormatBar()
         applySidebar()
         applyPreview()
         applyWordWrap(Settings.wordWrap)
 
-        window.addTitlebarAccessoryViewController(Self.sidebarButton())
+        window.addTitlebarAccessoryViewController(titlebarButtons())
         let controller = NotepadWindowController(window: window)
         addWindowController(controller)
         controller.startTintingTitleBar()
@@ -183,9 +190,15 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private func applyStatusBar(_ show: Bool) {
         guard let content = outer?.superview else { return }
         statusBar.isHidden = !show
-        let h = show ? StatusBar.height : 0
-        outer.frame = NSRect(x: 0, y: h, width: content.bounds.width, height: content.bounds.height - h)
+        layoutContent(content)
         if show { updateStatus() }
+    }
+
+    /// The text area fills what the status bar (bottom) and formatting toolbar (top) leave.
+    private func layoutContent(_ content: NSView) {
+        let bottom = statusBar.isHidden ? 0 : StatusBar.height
+        let top = (formatBar?.isHidden ?? true) ? 0 : FormatBar.height
+        outer.frame = NSRect(x: 0, y: bottom, width: content.bounds.width, height: content.bounds.height - bottom - top)
     }
 
     /// Ln/Col, word and character counts (with "x of y" for a selection), line ending and encoding.
@@ -549,23 +562,117 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.applySidebar() }
     }
 
-    /// The button beside the window's close/minimise/zoom buttons that shows or hides the sidebar.
-    private static func sidebarButton() -> NSTitlebarAccessoryViewController {
-        let image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Show or hide the notes sidebar")!
-        let button = NSButton(image: image, target: nil, action: #selector(toggleNotesSidebar(_:)))  // goes to this tab's document
-        button.isBordered = false
-        button.bezelStyle = .regularSquare
-        button.imageScaling = .scaleProportionallyUpOrDown
-        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        button.toolTip = "Show or Hide Notes Sidebar (⌃⌘S)"
-        button.frame = NSRect(x: 10, y: 0, width: 26, height: 22)
-        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
-        button.autoresizingMask = [.minYMargin, .maxYMargin]
-        holder.addSubview(button)
+    /// The formatting toolbar button in the title bar (lit while the toolbar shows).
+    private var formatButton: NSButton?
+
+    /// Buttons beside the window's close/minimise/zoom buttons: show or hide the sidebar, and
+    /// switch the formatted view on or off.
+    private func titlebarButtons() -> NSTitlebarAccessoryViewController {
+        func button(_ symbol: String, _ description: String, _ action: Selector, _ tip: String) -> NSButton {
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)!
+            let b = NSButton(image: image, target: nil, action: action)   // goes to this tab's document
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.imageScaling = .scaleProportionallyUpOrDown
+            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+            b.toolTip = tip
+            b.autoresizingMask = [.minYMargin, .maxYMargin]
+            return b
+        }
+        let sidebar = button("sidebar.left", "Show or hide the notes sidebar", #selector(toggleNotesSidebar(_:)),
+                             "Show or Hide Notes Sidebar (⌃⌘S)")
+        sidebar.frame = NSRect(x: 10, y: 0, width: 26, height: 22)
+        let format = button("textformat", "Formatting toolbar", #selector(toggleFormatBar(_:)),
+                            "Show or Hide Formatting Toolbar (⌥⌘T)")
+        format.frame = NSRect(x: 44, y: 0, width: 26, height: 22)
+        formatButton = format
+        updateFormatButton()
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 76, height: 22))
+        holder.addSubview(sidebar)
+        holder.addSubview(format)
         let accessory = NSTitlebarAccessoryViewController()
         accessory.view = holder
         accessory.layoutAttribute = .leading
         return accessory
+    }
+
+    private func updateFormatButton() {
+        // Lit while on: the accent colour, lighter on the dark title bar so it shows up.
+        let lit = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(calibratedRed: 0.62, green: 0.84, blue: 1, alpha: 1) : .controlAccentColor
+        }
+        formatButton?.contentTintColor = Settings.formatBar ? lit : nil
+        formatButton?.setAccessibilityValue(Settings.formatBar ? "On" : "Off")
+    }
+
+    // MARK: Formatting toolbar
+
+    @objc func toggleFormatBar(_ sender: Any?) {
+        Settings.formatBar.toggle()
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents { doc.applyFormatBar() }
+    }
+
+    private func applyFormatBar() {
+        guard let formatBar, let content = outer?.superview else { return }
+        formatBar.isHidden = !Settings.formatBar
+        formatBar.frame = NSRect(x: 0, y: content.bounds.height - FormatBar.height,
+                                 width: content.bounds.width, height: FormatBar.height)
+        layoutContent(content)
+        updateFormatButton()
+    }
+
+    // MARK: Format commands (the Format menu and the formatting toolbar)
+
+    /// One undoable change made by a command (not typing).
+    @discardableResult
+    private func replaceText(_ change: (range: NSRange, text: String, select: NSRange), actionName: String?) -> Bool {
+        guard let tv = textView, let storage = tv.textStorage,
+              tv.shouldChangeText(in: change.range, replacementString: change.text) else { return false }
+        if actionName != nil { tv.breakUndoCoalescing() }
+        storage.replaceCharacters(in: change.range, with: change.text)
+        tv.didChangeText()
+        tv.setSelectedRange(change.select)
+        tv.scrollRangeToVisible(change.select)
+        if let actionName { undoManager?.setActionName(actionName); tv.breakUndoCoalescing() }
+        return true
+    }
+
+    /// The Format menu's Markdown commands (the menu item's tag says which).
+    @objc func formatMarkdown(_ sender: Any?) {
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? 0
+        guard let tv = textView, tv.isEditable, let kind = MarkdownFormat(rawValue: tag) else { return }
+        tv.window?.makeFirstResponder(tv)
+        let s = tv.string as NSString
+        let sel = tv.selectedRange()
+        let change: (range: NSRange, text: String, select: NSRange)?
+        switch kind {
+        case .bold: change = MarkdownCommands.toggleWrap("**", in: s, selection: sel)
+        case .italic: change = MarkdownCommands.toggleWrap("*", in: s, selection: sel)
+        case .strike: change = MarkdownCommands.toggleWrap("~~", in: s, selection: sel)
+        case .code: change = MarkdownCommands.toggleWrap("`", in: s, selection: sel)
+        case .link: change = MarkdownCommands.link(in: s, selection: sel)
+        case .heading1: change = MarkdownCommands.setLines(.heading(1), in: s, selection: sel)
+        case .heading2: change = MarkdownCommands.setLines(.heading(2), in: s, selection: sel)
+        case .heading3: change = MarkdownCommands.setLines(.heading(3), in: s, selection: sel)
+        case .body: change = MarkdownCommands.setLines(.heading(0), in: s, selection: sel)
+        case .bullets: change = MarkdownCommands.setLines(.bullet, in: s, selection: sel)
+        case .numbers: change = MarkdownCommands.setLines(.numbered, in: s, selection: sel)
+        case .tasks: change = MarkdownCommands.setLines(.task, in: s, selection: sel)
+        case .tick: change = MarkdownCommands.toggleTasks(in: s, selection: sel)
+        case .quote: change = MarkdownCommands.setLines(.quote, in: s, selection: sel)
+        }
+        guard let change else { return NSSound.beep() }
+        if s.substring(with: change.range) == change.text { return tv.setSelectedRange(change.select) }
+        replaceText(change, actionName: kind.title)
+    }
+
+    /// Copies the selection (or the whole note) formatted, for pasting into Mail, Pages, Word…
+    @objc func copyAsRichText(_ sender: Any?) {
+        guard let tv = textView else { return }
+        let sel = tv.selectedRange()
+        let markdown = sel.length > 0 ? (tv.string as NSString).substring(with: sel) : tv.string
+        MarkdownCommands.copyAsRichText(markdown, baseURL: fileURL?.deletingLastPathComponent())
     }
 
     /// Shows or hides the notes sidebar to match the setting.
@@ -719,6 +826,12 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             menuItem.state = Settings.notesSidebar ? .on : .off
             return true
         }
+        if menuItem.action == #selector(toggleFormatBar(_:)) {
+            menuItem.state = Settings.formatBar ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(formatMarkdown(_:)) { return textView?.isEditable == true }
+        if menuItem.action == #selector(copyAsRichText(_:)) { return textView != nil && !textView.string.isEmpty }
         if menuItem.action == #selector(toggleMarkdownPreview(_:)) {
             menuItem.state = Settings.markdownPreview ? .on : .off
             return true
@@ -1084,6 +1197,106 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     func textViewDidChangeSelection(_ notification: Notification) {
         setNeedsStatus()
+    }
+}
+
+/// The formatting toolbar along the top of the text: the Format menu's Markdown commands as
+/// buttons, and Copy as Rich Text. Its buttons never take the
+/// keyboard focus, so the text keeps its selection.
+final class FormatBar: NSView {
+    static let height: CGFloat = 32
+
+    private static func button(symbol: String? = nil, text: String? = nil, tip: String,
+                               action: Selector, tag: Int = 0) -> NSButton {
+        let b: NSButton
+        if let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) {
+            b = NSButton(image: image, target: nil, action: action)
+            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        } else {
+            b = NSButton(title: text ?? "", target: nil, action: action)
+            b.font = .systemFont(ofSize: 12, weight: .semibold)
+            b.setAccessibilityLabel(tip)
+        }
+        b.tag = tag
+        b.bezelStyle = .accessoryBarAction
+        b.showsBorderOnlyWhileMouseInside = true
+        b.refusesFirstResponder = true
+        b.toolTip = tip
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        return b
+    }
+
+    private static func format(_ kind: MarkdownFormat, _ symbol: String?, text: String? = nil, key: String) -> NSButton {
+        button(symbol: symbol, text: text, tip: "\(kind.title) (\(key))",
+               action: #selector(NotepadDocument.formatMarkdown(_:)), tag: kind.rawValue)
+    }
+
+    private static func divider() -> NSView {
+        let b = NSBox()
+        b.boxType = .separator
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        return b
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let views: [NSView] = [
+            Self.format(.bold, "bold", key: "⌘B"),
+            Self.format(.italic, "italic", key: "⌘I"),
+            Self.format(.strike, "strikethrough", key: "⇧⌘X"),
+            Self.format(.code, "chevron.left.forwardslash.chevron.right", key: "⇧⌘K"),
+            Self.format(.link, "link", key: "⌘K"),
+            Self.divider(),
+            Self.format(.heading1, nil, text: "H1", key: "⌘1"),
+            Self.format(.heading2, nil, text: "H2", key: "⌘2"),
+            Self.format(.heading3, nil, text: "H3", key: "⌘3"),
+            Self.format(.body, "paragraphsign", key: "⌥⌘0"),
+            Self.divider(),
+            Self.format(.bullets, "list.bullet", key: "⇧⌘8"),
+            Self.format(.numbers, "list.number", key: "⇧⌘7"),
+            Self.format(.tasks, "checklist", key: "⇧⌘9"),
+            Self.format(.tick, "checkmark.square", key: "⇧⌘U"),
+            Self.format(.quote, "text.quote", key: "⌘'"),
+            Self.divider(),
+            Self.button(symbol: "doc.on.clipboard", tip: "Copy as Rich Text, for Mail, Pages or Word (⇧⌘C)",
+                        action: #selector(NotepadDocument.copyAsRichText(_:))),
+        ]
+        let stack = NSStackView(views: views)
+        stack.orientation = .horizontal
+        stack.spacing = 2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.setClippingResistancePriority(.defaultLow, for: .horizontal)   // narrow windows cut off the end
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+            line.bottomAnchor.constraint(equalTo: bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Every button works on this tab's document (even if its window isn't the active one yet).
+    func setTarget(_ target: AnyObject) {
+        func walk(_ v: NSView) {
+            if let b = v as? NSButton { b.target = target }
+            v.subviews.forEach(walk)
+        }
+        walk(self)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
     }
 }
 

@@ -3,6 +3,7 @@
 A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, tabs, line numbers and a status bar. Native Swift + AppKit, no dependencies.
 
 - **Markdown and HTML viewer**: a live, formatted preview beside the text (⇧⌘V)
+- **Formatting toolbar**: bold, italic, headings, lists and checklists in one click, written as Markdown; **Copy as Rich Text** pastes it formatted into Mail, Pages or Word
 - **Tabs that come back**: every tab, unsaved text included, reopens at launch
 - **Notes sidebar**: your notes as cards with name, date and first lines
 - **iCloud Drive folder**, **autosave** (new notes are saved and named for you), and **live reload** when other apps change a file
@@ -56,6 +57,8 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 
 ## Features
 - **Markdown and HTML viewer** (View > Markdown Preview, ⇧⌘V; remembered): a live preview beside the text that updates as you type, for any file. Markdown shows formatted: headings, lists, tables, code, quotes, links and pictures from the same folder. `.html` files show as the real page, with their own stylesheets and pictures. Follows Light/Dark Mode and uses Apple's own Markdown parser. For safety, page scripts don't run, and links other than web and email links ask before opening
+- Formatting toolbar (the Aa button next to the window buttons, View > Formatting Toolbar, or ⌥⌘T; remembered) and the Format menu: they type the Markdown for you, one undo step each, and pressing one again takes it off. Bold ⌘B, Italic ⌘I, Strikethrough ⇧⌘X, Code ⇧⌘K, Link ⌘K (the address is selected, ready to type over), Heading 1–3 ⌘1–⌘3, Body Text ⌥⌘0, Bulleted List ⇧⌘8, Numbered List ⇧⌘7, Checklist ⇧⌘9, Tick or Untick ⇧⌘U, Quote ⌘'. Heading, list and quote commands work on every selected line
+- Edit > Copy as Rich Text (⇧⌘C, also on the toolbar): copies the selection, or the whole note, formatted, so it pastes with headings, bold and real lists into Mail, Pages, Word or Messages (plain-text apps get the Markdown)
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
 - White editing area that follows Light/Dark Mode automatically
@@ -75,7 +78,7 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Notices when another app changes an open file: a tab without unsaved changes reloads straight away, keeping your place; a tab with unsaved changes asks whether to reload or keep your version. Checked as the file changes, when you switch back to Notepad or to the tab, and at launch for restored tabs. A deleted file's tab keeps its text (Save puts the file back)
 - Tabs come back, as in Windows 11 Notepad: quitting doesn't ask about unsaved tabs, and the next launch reopens every window and tab with its unsaved text, line ending, encoding, zoom and caret position. Unsaved text is also written to disk a second after you stop typing, so it survives a crash or a forced quit. Kept in `~/Library/Application Support/wales.rowlands.notepad/Session`; turn it off in Notepad › Settings (then quitting asks about unsaved changes again). Unsaved text always stays on this Mac
 - Title bar shows "Untitled - Notepad"
-- Edit: Undo, Cut, Copy, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
+- Edit: Undo, Cut, Copy, Copy as Rich Text, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
 - Encodings: UTF-8, UTF-8 with BOM, UTF-16 LE/BE (by BOM), ANSI (Windows-1252). Line endings CRLF/LF/CR detected on open and kept exactly as they are, mixed ones included; Return and Paste use the file's own line ending, and choosing a different one in the status bar converts the whole file
 - Never quietly damages a file: ANSI files save back byte for byte (all 256 byte values, as Windows does), a file that can't be read shows an error instead of opening blank, and text that won't fit the chosen encoding asks you to switch to UTF-8 rather than dropping characters
 - Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing

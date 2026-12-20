@@ -31,6 +31,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "notesSidebar") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "notesSidebar") }
     }
+    /// The formatting toolbar (Format menu commands as buttons, above the text).
+    static var formatBar: Bool {
+        get { UserDefaults.standard.object(forKey: "formatBar") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "formatBar") }
+    }
     static var markdownPreview: Bool {
         get { UserDefaults.standard.object(forKey: "markdownPreview") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "markdownPreview") }
@@ -220,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(.separator())
         edit.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         edit.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+        edit.addItem(item("Copy as Rich Text", #selector(NotepadDocument.copyAsRichText(_:)), "c", [.command, .shift]))
         edit.addItem(item("Paste", #selector(NSTextView.pasteAsPlainText(_:)), "v"))
         edit.addItem(item("Delete", #selector(NSText.delete(_:))))
         edit.addItem(.separator())
@@ -255,6 +261,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Format
         let format = NSMenu(title: "Format")
+        func tagged(_ i: NSMenuItem, _ tag: Int) -> NSMenuItem { i.tag = tag; return i }
+        let fm = #selector(NotepadDocument.formatMarkdown(_:))
+        format.addItem(tagged(item("Bold", fm, "b"), MarkdownFormat.bold.rawValue))
+        format.addItem(tagged(item("Italic", fm, "i"), MarkdownFormat.italic.rawValue))
+        format.addItem(tagged(item("Strikethrough", fm, "x", [.command, .shift]), MarkdownFormat.strike.rawValue))
+        format.addItem(tagged(item("Code", fm, "k", [.command, .shift]), MarkdownFormat.code.rawValue))
+        format.addItem(tagged(item("Link…", fm, "k"), MarkdownFormat.link.rawValue))
+        format.addItem(.separator())
+        format.addItem(tagged(item("Heading 1", fm, "1"), MarkdownFormat.heading1.rawValue))
+        format.addItem(tagged(item("Heading 2", fm, "2"), MarkdownFormat.heading2.rawValue))
+        format.addItem(tagged(item("Heading 3", fm, "3"), MarkdownFormat.heading3.rawValue))
+        format.addItem(tagged(item("Body Text", fm, "0", [.command, .option]), MarkdownFormat.body.rawValue))
+        format.addItem(.separator())
+        format.addItem(tagged(item("Bulleted List", fm, "8", [.command, .shift]), MarkdownFormat.bullets.rawValue))
+        format.addItem(tagged(item("Numbered List", fm, "7", [.command, .shift]), MarkdownFormat.numbers.rawValue))
+        format.addItem(tagged(item("Checklist", fm, "9", [.command, .shift]), MarkdownFormat.tasks.rawValue))
+        format.addItem(tagged(item("Tick or Untick", fm, "u", [.command, .shift]), MarkdownFormat.tick.rawValue))
+        format.addItem(tagged(item("Quote", fm, "'"), MarkdownFormat.quote.rawValue))
+        format.addItem(.separator())
         format.addItem(item("Word Wrap", #selector(NotepadDocument.toggleWordWrap(_:)), ""))
         format.addItem(item("Font…", #selector(NotepadDocument.chooseFont(_:)), "t"))
         add(format, "Format", to: main)
@@ -265,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Status Bar", #selector(NotepadDocument.toggleStatusBar(_:)), "/"))
         view.addItem(item("Line Numbers", #selector(NotepadDocument.toggleLineNumbers(_:)), "l", [.command, .option]))
         view.addItem(item("Show Invisibles", #selector(NotepadDocument.toggleInvisibles(_:)), "i", [.command, .option]))
+        view.addItem(item("Formatting Toolbar", #selector(NotepadDocument.toggleFormatBar(_:)), "t", [.command, .option]))
         view.addItem(item("Markdown Preview", #selector(NotepadDocument.toggleMarkdownPreview(_:)), "v", [.command, .shift]))
         view.addItem(.separator())
         let zoom = NSMenu(title: "Zoom")
