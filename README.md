@@ -2,6 +2,13 @@
 
 A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, tabs, line numbers and a status bar. Native Swift + AppKit, no dependencies.
 
+- **Markdown and HTML viewer**: a live, formatted preview beside the text (⇧⌘V)
+- **Tabs that come back**: every tab, unsaved text included, reopens at launch
+- **Notes sidebar**: your notes as cards with name, date and first lines
+- **iCloud Drive folder**, optional **autosave**, and **live reload** when other apps change a file
+- **Zoom** with ⌘+/⌘− or a trackpad pinch
+- **Keeps files exactly as they were**: UTF-8, UTF-16 and ANSI, original line endings
+
 **[⬇ Download Notepad for Mac](https://github.com/tayvee-create/notepad/releases/latest/download/Notepad.dmg)**: free, signed and notarised, for macOS 13 or later.
 
 <picture>
@@ -48,6 +55,7 @@ Make the download (universal app for Apple silicon and Intel, packed in `build/N
 The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/NotepadBuild`).
 
 ## Features
+- **Markdown and HTML viewer** (View > Markdown Preview, ⇧⌘V; remembered): a live preview beside the text that updates as you type, for any file. Markdown shows formatted: headings, lists, tables, code, quotes, links and pictures from the same folder. `.html` files show as the real page, with their own stylesheets and pictures. Follows Light/Dark Mode and uses Apple's own Markdown parser. For safety, page scripts don't run, and links other than web and email links ask before opening
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
 - White editing area that follows Light/Dark Mode automatically
@@ -59,7 +67,6 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Notes sidebar (the sidebar button next to the window buttons, View > Notes Sidebar, or ⌃⌘S; on by default; remembered): a card for each text file in your notes folder (the default folder from Settings, e.g. iCloud Drive › Notepad, or else the front file's folder) with its name, date and time, and first lines, newest first. Click a card to open the note (or go to its tab); the open note is highlighted. Updates as files are added, saved or deleted, also by other apps and devices
 - View > Line Numbers (⌥⌘L; remembered); a wrapped line gets one number
 - View > Show Invisibles (⌥⌘I; remembered): faint · for spaces, → for tabs, ¶ for line breaks
-- View > Markdown Preview (⇧⌘V; remembered): a live rendered preview beside the text, for any file. Markdown and plain text are rendered as Markdown (text without Markdown shows as plain paragraphs); `.html` files show as the real page, with their own stylesheets and pictures from the same folder. Page scripts don't run (headings, lists, tables, code, quotes, links and local pictures), following Light/Dark Mode. Uses Apple's own Markdown parser; links open in your browser
 - Spell check: red underlines as you type, right-click for suggestions; Edit > Spelling (⌘; check document, ⌘: panel); auto-correct off by default; both toggles remembered
 - Format > Word Wrap (on by default; remembered)
 - New / Open / Save / Save As / Print, "unsaved changes" prompt when you close a tab
@@ -69,7 +76,7 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Tabs come back, as in Windows 11 Notepad: quitting doesn't ask about unsaved tabs, and the next launch reopens every window and tab with its unsaved text, line ending, encoding, zoom and caret position. Unsaved text is also written to disk a second after you stop typing, so it survives a crash or a forced quit. Kept in `~/Library/Application Support/wales.rowlands.notepad/Session`; turn it off in Notepad › Settings (then quitting asks about unsaved changes again). Unsaved text always stays on this Mac
 - Title bar shows "Untitled - Notepad"
 - Edit: Undo, Cut, Copy, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
-- Encodings: UTF-8, UTF-8 with BOM, UTF-16 LE/BE (by BOM), ANSI (Windows-1252). Line endings CRLF/LF/CR detected on open; text is kept as \n inside and converted back on save
+- Encodings: UTF-8, UTF-8 with BOM, UTF-16 LE/BE (by BOM), ANSI (Windows-1252). Line endings CRLF/LF/CR detected on open and kept exactly as they are, mixed ones included; Return and Paste use the file's own line ending, and choosing a different one in the status bar converts the whole file
 - Never quietly damages a file: ANSI files save back byte for byte (all 256 byte values, as Windows does), a file that can't be read shows an error instead of opening blank, and text that won't fit the chosen encoding asks you to switch to UTF-8 rather than dropping characters
 - Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing
 - .LOG: a file starting with `.LOG` gets the time and date appended on opening (Windows Notepad trick)
