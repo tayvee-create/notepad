@@ -5,7 +5,7 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 - **Markdown and HTML viewer**: a live, formatted preview beside the text (⇧⌘V)
 - **Formatting toolbar**: bold, italic, headings, lists and checklists in one click, written as Markdown; **Copy as Rich Text** pastes it formatted into Mail, Pages or Word
 - **Tabs that come back**: every tab, unsaved text included, reopens at launch
-- **Notes sidebar**: your notes as cards with name, date and first lines
+- **Notes sidebar**: your notes as cards with name, date and first lines; **search every note** (⇧⌘F), and right-click to rename, duplicate or trash
 - **iCloud Drive folder**, **autosave** (new notes are saved and named for you), and **live reload** when other apps change a file
 - **Zoom** with ⌘+/⌘− or a trackpad pinch
 - **Keeps files exactly as they were**: UTF-8, UTF-16 and ANSI, original line endings
@@ -68,6 +68,8 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Drag files onto the text to open them in new tabs
 - View > Zoom: Zoom In (⌘+ or ⌘=), Zoom Out (⌘−), Actual Size (⌘0), or pinch on the trackpad (in 5% steps), from 10% to 500%. Each tab zooms on its own; the zoom level shows in the status bar, where clicking it offers preset sizes. Printing and the saved file aren't affected
 - Notes sidebar (the sidebar button next to the window buttons, View > Notes Sidebar, or ⌃⌘S; on by default; remembered): a card for each text file in your notes folder (the default folder from Settings, e.g. iCloud Drive › Notepad, or else the front file's folder) with its name, date and time, and first lines, newest first. Click a card to open the note (or go to its tab); the open note is highlighted. Updates as files are added, saved or deleted, also by other apps and devices
+- Search all notes (the box at the top of the sidebar, or Edit > Search All Notes…, ⇧⌘F): searches the name and text of every note in the folder as you type, ignoring capitals and accents; with several words, a note must contain them all. Each result shows the matching line with the words highlighted; click it (or press Return for the first) to open the note at the first match. Esc clears the search
+- Right-click a note card: Open, Rename… (as in Finder: the extension is kept if you leave it off; an open tab follows the new name), Duplicate ("House copy.txt"), Show in Finder, Move to Trash (an open tab closes; asks first if it has unsaved changes)
 - View > Line Numbers (⌥⌘L; remembered); a wrapped line gets one number
 - View > Show Invisibles (⌥⌘I; remembered): faint · for spaces, → for tabs, ¶ for line breaks
 - Spell check: red underlines as you type, right-click for suggestions; Edit > Spelling (⌘; check document, ⌘: panel); auto-correct off by default; both toggles remembered
@@ -78,7 +80,7 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Notices when another app changes an open file: a tab without unsaved changes reloads straight away, keeping your place; a tab with unsaved changes asks whether to reload or keep your version. Checked as the file changes, when you switch back to Notepad or to the tab, and at launch for restored tabs. A deleted file's tab keeps its text (Save puts the file back)
 - Tabs come back, as in Windows 11 Notepad: quitting doesn't ask about unsaved tabs, and the next launch reopens every window and tab with its unsaved text, line ending, encoding, zoom and caret position. Unsaved text is also written to disk a second after you stop typing, so it survives a crash or a forced quit. Kept in `~/Library/Application Support/wales.rowlands.notepad/Session`; turn it off in Notepad › Settings (then quitting asks about unsaved changes again). Unsaved text always stays on this Mac
 - Title bar shows "Untitled - Notepad"
-- Edit: Undo, Cut, Copy, Copy as Rich Text, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
+- Edit: Undo, Cut, Copy, Copy as Rich Text, Paste, Find (⌘F), Find Next (⌘G), Replace (⌥⌘F), Search All Notes (⇧⌘F), Go To Line (⌘L), Select All, Time/Date (F5)
 - Encodings: UTF-8, UTF-8 with BOM, UTF-16 LE/BE (by BOM), ANSI (Windows-1252). Line endings CRLF/LF/CR detected on open and kept exactly as they are, mixed ones included; Return and Paste use the file's own line ending, and choosing a different one in the status bar converts the whole file
 - Never quietly damages a file: ANSI files save back byte for byte (all 256 byte values, as Windows does), a file that can't be read shows an error instead of opening blank, and text that won't fit the chosen encoding asks you to switch to UTF-8 rather than dropping characters
 - Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing

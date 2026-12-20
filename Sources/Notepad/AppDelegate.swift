@@ -240,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(finder("Find Next", .nextMatch, "g"))
         edit.addItem(finder("Find Previous", .previousMatch, "g", [.command, .shift]))
         edit.addItem(finder("Replace…", .showReplaceInterface, "f", [.command, .option]))
+        edit.addItem(item("Search All Notes…", #selector(NotepadDocument.searchAllNotes(_:)), "f", [.command, .shift]))
         edit.addItem(item("Go To Line…", #selector(NotepadDocument.goToLine(_:)), "l"))
         edit.addItem(.separator())
         edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))

@@ -114,9 +114,12 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         outer.dividerStyle = .thin
         outer.autoresizingMask = [.width, .height]
         sidebarState.currentFile = fileURL
-        sidebarState.open = { url in
-            NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+        sidebarState.open = { url, query in
+            NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { doc, _, error in
                 if let error { NSApp.presentError(error) }
+                if let query, let doc = doc as? NotepadDocument {
+                    DispatchQueue.main.async { doc.reveal(query) }
+                }
             }
         }
         sidebar = NSHostingView(rootView: NotesSidebarView(state: sidebarState))
@@ -673,6 +676,42 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let sel = tv.selectedRange()
         let markdown = sel.length > 0 ? (tv.string as NSString).substring(with: sel) : tv.string
         MarkdownCommands.copyAsRichText(markdown, baseURL: fileURL?.deletingLastPathComponent())
+    }
+
+    /// Edit › Search All Notes: shows the sidebar if it's hidden and puts the cursor in its search box.
+    @objc func searchAllNotes(_ sender: Any?) {
+        if !Settings.notesSidebar { toggleNotesSidebar(sender) }
+        DispatchQueue.main.async { [weak self] in self?.sidebarState.focusSearch += 1 }
+    }
+
+    /// After opening a search result: select the first match and flash it.
+    func reveal(_ query: String) {
+        guard let tv = textView else { return }
+        let s = tv.string as NSString
+        let found = SearchHit.words(query).map { s.range(of: $0, options: SearchHit.options) }
+            .filter { $0.location != NSNotFound }.min { $0.location < $1.location }
+        guard let found else { return }
+        tv.window?.makeFirstResponder(tv)
+        tv.setSelectedRange(found)
+        tv.scrollRangeToVisible(found)
+        tv.showFindIndicator(for: found)
+    }
+
+    /// Renamed from the sidebar: move the file and keep this tab on it. A name you chose
+    /// sticks (autosave stops naming the note after its first line).
+    func renameFile(to target: URL, done: @escaping (Error?) -> Void) {
+        guard let url = fileURL else { return done(nil) }
+        autoNamed = false
+        if url.lastPathComponent.caseInsensitiveCompare(target.lastPathComponent) == .orderedSame {
+            // Only the capitals change: NSDocument's move would see the "existing" file and refuse.
+            do {
+                try NoteActions.moveFile(url, to: target, caseOnly: true)
+                fileURL = target
+                done(nil)
+            } catch { done(error) }
+            return
+        }
+        move(to: target) { done($0) }
     }
 
     /// Shows or hides the notes sidebar to match the setting.
