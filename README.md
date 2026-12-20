@@ -5,7 +5,7 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 - **Markdown and HTML viewer**: a live, formatted preview beside the text (⇧⌘V)
 - **Tabs that come back**: every tab, unsaved text included, reopens at launch
 - **Notes sidebar**: your notes as cards with name, date and first lines
-- **iCloud Drive folder**, optional **autosave**, and **live reload** when other apps change a file
+- **iCloud Drive folder**, **autosave** (new notes are saved and named for you), and **live reload** when other apps change a file
 - **Zoom** with ⌘+/⌘− or a trackpad pinch
 - **Keeps files exactly as they were**: UTF-8, UTF-16 and ANSI, original line endings
 
@@ -71,7 +71,7 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Format > Word Wrap (on by default; remembered)
 - New / Open / Save / Save As / Print, "unsaved changes" prompt when you close a tab
 - Notepad › Settings… (⌘,): choose a default folder for new files (where the Save panel starts; Save As for an existing file still starts in its own folder). "Use iCloud Drive" creates an iCloud Drive › Notepad folder and makes it the default, so your files are on your other devices too. Also the Reopen Tabs at Launch switch
-- Autosave (Settings › "Save changes automatically"; off by default): a tab with a file saves itself 2 seconds after you stop typing, and straight away when you switch tabs or quit. Undo still works afterwards. Untitled tabs stay as drafts until saved once; it never saves over another app's newer change (it asks instead), and if the text won't fit the file's encoding it says so once rather than on every pause
+- Autosave (Settings › "Save changes automatically"; on by default): a tab saves itself 2 seconds after you stop typing, and straight away when you switch tabs or quit. Undo still works afterwards. A new note is saved in the default folder, named after its first line ("House.txt", or "House 2.txt" if that's taken); the name follows the first line until you close the tab or pick a name with Save As. With no default folder, new notes stay as drafts until saved once. It never saves over another app's newer change (it asks instead), and if the text won't fit the file's encoding it says so once rather than on every pause
 - Notices when another app changes an open file: a tab without unsaved changes reloads straight away, keeping your place; a tab with unsaved changes asks whether to reload or keep your version. Checked as the file changes, when you switch back to Notepad or to the tab, and at launch for restored tabs. A deleted file's tab keeps its text (Save puts the file back)
 - Tabs come back, as in Windows 11 Notepad: quitting doesn't ask about unsaved tabs, and the next launch reopens every window and tab with its unsaved text, line ending, encoding, zoom and caret position. Unsaved text is also written to disk a second after you stop typing, so it survives a crash or a forced quit. Kept in `~/Library/Application Support/wales.rowlands.notepad/Session`; turn it off in Notepad › Settings (then quitting asks about unsaved changes again). Unsaved text always stays on this Mac
 - Title bar shows "Untitled - Notepad"
