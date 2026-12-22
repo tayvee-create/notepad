@@ -19,6 +19,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     private var previewWork: DispatchWorkItem?
     private var statusBar: StatusBar!
     private var formatBar: FormatBar!
+    private var editedSinceAlign: NSRange?     // text changed since its tables were last lined up
     private var ruler: LineNumberRuler!
     private let lines = LineIndex()
     private var statusPending = false
@@ -93,6 +94,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
         scrollView.documentView = tv
 
+        alignTables()
         lines.rebuild(tv.textStorage!.mutableString)
         ruler = LineNumberRuler(textView: tv, scrollView: scrollView, lines: lines)
         scrollView.verticalRulerView = ruler
@@ -437,6 +439,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         try super.revert(toContentsOf: url, ofType: typeName)
         guard let tv = textView else { return }
         tv.string = text
+        alignTables()
         undoManager?.removeAllActions()
         textChanged()
     }
@@ -626,6 +629,45 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         updateFormatButton()
     }
 
+    // MARK: Lining up tables
+
+    /// Shows Markdown tables with their columns lined up, or as typed again. Display only.
+    @objc func toggleAlignTables(_ sender: Any?) {
+        Settings.alignTables.toggle()
+        for case let doc as NotepadDocument in NSDocumentController.shared.documents {
+            doc.alignTables()
+            doc.formatBar?.updateAlignButton()
+        }
+    }
+
+    /// The whole note: when it's opened or reloaded, the font or zoom changes, or it's switched on or off.
+    private func alignTables() {
+        guard let tv = textView, let storage = tv.textStorage else { return }
+        editedSinceAlign = nil
+        if Settings.alignTables {
+            TableAligner.alignAll(storage, font: zoomedFont)
+        } else {
+            TableAligner.clear(storage)
+        }
+        tv.typingAttributes[.kern] = nil
+    }
+
+    /// After typing: just the table being edited.
+    private func alignEditedTable() {
+        guard Settings.alignTables, let edited = editedSinceAlign, let tv = textView, let storage = tv.textStorage,
+              !tv.hasMarkedText() else { return }      // mid-way through an accented letter: wait for it
+        editedSinceAlign = nil
+        TableAligner.align(storage, around: edited, font: zoomedFont)
+    }
+
+    /// New text never picks up the extra room from the character before it.
+    func textView(_ textView: NSTextView, shouldChangeTypingAttributes old: [String: Any],
+                  toAttributes new: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+        var new = new
+        new[.kern] = nil
+        return new
+    }
+
     // MARK: Format commands (the Format menu and the formatting toolbar)
 
     /// One undoable change made by a command (not typing).
@@ -791,6 +833,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         for doc in NSDocumentController.shared.documents {
             guard let doc = doc as? NotepadDocument else { continue }
             doc.textView?.font = doc.zoomedFont
+            doc.alignTables()
             doc.ruler?.refresh()
         }
     }
@@ -870,6 +913,10 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             menuItem.state = Settings.formatBar ? .on : .off
             return true
         }
+        if menuItem.action == #selector(toggleAlignTables(_:)) {
+            menuItem.state = Settings.alignTables ? .on : .off
+            return true
+        }
         if menuItem.action == #selector(formatMarkdown(_:)) { return textView?.isEditable == true }
         if menuItem.action == #selector(copyAsRichText(_:)) { return textView != nil && !textView.string.isEmpty }
         if menuItem.action == #selector(toggleMarkdownPreview(_:)) {
@@ -932,6 +979,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             let topChar = layout.characterIndexForGlyph(at: topGlyph)
             zoom = value
             tv.font = zoomedFont
+            alignTables()
             ruler?.refresh()
             let glyph = layout.glyphIndexForCharacter(at: topChar)
             let y = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + tv.textContainerOrigin.y
@@ -951,6 +999,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         // Keep the caret's line in view as the text grows or shrinks.
         let caret = tv.selectedRange()
         tv.font = zoomedFont     // display only: the document isn't marked edited, and printing stays at 100%
+        alignTables()
         ruler?.refresh()
         applyWordWrap(Settings.wordWrap)
         tv.scrollRangeToVisible(caret)
@@ -1226,6 +1275,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     func textDidChange(_ notification: Notification) {
         text = textView.string
+        alignEditedTable()
         textChanged()
     }
 
@@ -1233,6 +1283,15 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
                      range editedRange: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         lines.edit(textStorage.mutableString, range: editedRange, changeInLength: delta)
+        guard Settings.alignTables else { return }
+        // Several edits can come before the next textDidChange: cover them all.
+        if var earlier = editedSinceAlign {
+            if earlier.location >= editedRange.location { earlier.location = max(editedRange.location, earlier.location + delta) }
+            else { earlier.length = max(0, earlier.length + delta) }
+            editedSinceAlign = NSUnionRange(earlier, editedRange)
+        } else {
+            editedSinceAlign = editedRange
+        }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -1245,6 +1304,17 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 /// keyboard focus, so the text keeps its selection.
 final class FormatBar: NSView {
     static let height: CGFloat = 32
+
+    /// Stays pressed in while tables are lined up.
+    private let alignButton: NSButton = {
+        let b = FormatBar.button(symbol: "tablecells", tip: "Line Up Tables: display only, the text isn't changed (⌥⌘A)",
+                                 action: #selector(NotepadDocument.toggleAlignTables(_:)))
+        b.setButtonType(.pushOnPushOff)
+        b.bezelStyle = .accessoryBar
+        return b
+    }()
+
+    func updateAlignButton() { alignButton.state = Settings.alignTables ? .on : .off }
 
     private static func button(symbol: String? = nil, text: String? = nil, tip: String,
                                action: Selector, tag: Int = 0) -> NSButton {
@@ -1300,9 +1370,12 @@ final class FormatBar: NSView {
             Self.format(.tick, "checkmark.square", key: "⇧⌘U"),
             Self.format(.quote, "text.quote", key: "⌘'"),
             Self.divider(),
+            alignButton,
+            Self.divider(),
             Self.button(symbol: "doc.on.clipboard", tip: "Copy as Rich Text, for Mail, Pages or Word (⇧⌘C)",
                         action: #selector(NotepadDocument.copyAsRichText(_:))),
         ]
+        updateAlignButton()
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.spacing = 2

@@ -52,6 +52,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "formatBar") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "formatBar") }
     }
+    /// Show Markdown tables with their columns lined up (display only).
+    static var alignTables: Bool {
+        get { UserDefaults.standard.object(forKey: "alignTables") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "alignTables") }
+    }
     static var markdownPreview: Bool {
         get { UserDefaults.standard.object(forKey: "markdownPreview") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "markdownPreview") }
@@ -327,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Line Numbers", #selector(NotepadDocument.toggleLineNumbers(_:)), "l", [.command, .option]))
         view.addItem(item("Show Invisibles", #selector(NotepadDocument.toggleInvisibles(_:)), "i", [.command, .option]))
         view.addItem(item("Formatting Toolbar", #selector(NotepadDocument.toggleFormatBar(_:)), "t", [.command, .option]))
+        view.addItem(item("Line Up Tables", #selector(NotepadDocument.toggleAlignTables(_:)), "a", [.command, .option]))
         view.addItem(item("Markdown Preview", #selector(NotepadDocument.toggleMarkdownPreview(_:)), "v", [.command, .shift]))
         view.addItem(.separator())
         let appearance = NSMenu(title: "Appearance")
