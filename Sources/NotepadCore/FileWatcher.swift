@@ -4,14 +4,14 @@ import Foundation
 /// whenever the file at a path is written, replaced, moved or deleted. Apps that save by
 /// writing a new file and swapping it in replace the file we were watching, so after a
 /// delete or rename it starts watching the path again; while nothing is there it retries.
-final class FileWatcher {
+public final class FileWatcher {
     private let url: URL
     private let onChange: () -> Void
     private var source: DispatchSourceFileSystemObject?
     private var pending: DispatchWorkItem?
     private var retry: DispatchWorkItem?
 
-    init(url: URL, onChange: @escaping () -> Void) {
+    public init(url: URL, onChange: @escaping () -> Void) {
         self.url = url
         self.onChange = onChange
         watch()

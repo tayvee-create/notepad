@@ -1,11 +1,11 @@
-import AppKit
+import Foundation
 
 /// The Format menu's Markdown commands, by menu item tag.
-enum MarkdownFormat: Int, CaseIterable {
+public enum MarkdownFormat: Int, CaseIterable {
     case bold = 1, italic, strike, code, link, heading1, heading2, heading3, body, bullets, numbers, tasks, tick, quote
 
     /// For Undo ("Undo Bold") and the toolbar's tooltips.
-    var title: String {
+    public var title: String {
         switch self {
         case .bold: return "Bold"
         case .italic: return "Italic"
@@ -26,10 +26,10 @@ enum MarkdownFormat: Int, CaseIterable {
 }
 
 /// Format menu commands: they type the Markdown for you, as one undo step each.
-enum MarkdownCommands {
+public enum MarkdownCommands {
     /// What a selection becomes when it's wrapped (or unwrapped) with a marker like ** or *.
     /// Returns the replacement range, its new text and what to select afterwards.
-    static func toggleWrap(_ marker: String, in s: NSString, selection sel: NSRange)
+    public static func toggleWrap(_ marker: String, in s: NSString, selection sel: NSRange)
         -> (range: NSRange, text: String, select: NSRange) {
         let m = (marker as NSString).length
         let selected = s.substring(with: sel)
@@ -57,7 +57,7 @@ enum MarkdownCommands {
     }
 
     /// A Markdown link around the selection, with the address selected ready to type over.
-    static func link(in s: NSString, selection sel: NSRange) -> (range: NSRange, text: String, select: NSRange) {
+    public static func link(in s: NSString, selection sel: NSRange) -> (range: NSRange, text: String, select: NSRange) {
         let label = sel.length > 0 ? s.substring(with: sel) : "link"
         let address = "https://"
         let text = "[\(label)](\(address))"
@@ -65,7 +65,7 @@ enum MarkdownCommands {
         return (sel, text, NSRange(location: start, length: (address as NSString).length))
     }
 
-    enum LineKind { case heading(Int), bullet, numbered, quote, task }
+    public enum LineKind { case heading(Int), bullet, numbered, quote, task }
 
     private static let headingPrefix = try! NSRegularExpression(pattern: "^ {0,3}#{1,6}[ \\t]+")
     private static let listPrefix = try! NSRegularExpression(pattern: "^([ \\t]*)([-*+]|\\d{1,9}[.)])[ \\t]+(\\[[ xX]\\][ \\t]+)?")
@@ -73,7 +73,7 @@ enum MarkdownCommands {
 
     /// Sets (or, if every line already has it, takes off) a heading, list or quote on each
     /// selected line. Blank lines are left alone.
-    static func setLines(_ kind: LineKind, in s: NSString, selection sel: NSRange)
+    public static func setLines(_ kind: LineKind, in s: NSString, selection sel: NSRange)
         -> (range: NSRange, text: String, select: NSRange) {
         let block = s.paragraphRange(for: sel)
         var lines: [(content: String, end: String)] = []
@@ -164,7 +164,7 @@ enum MarkdownCommands {
     private static let taskOnly = try! NSRegularExpression(pattern: "^[ \\t]*[-*+][ \\t]+\\[[ xX]\\][ \\t]+")
 
     /// Ticks the task (- [ ]) on each selected line, or unticks them if they're all ticked.
-    static func toggleTasks(in s: NSString, selection sel: NSRange) -> (range: NSRange, text: String, select: NSRange)? {
+    public static func toggleTasks(in s: NSString, selection sel: NSRange) -> (range: NSRange, text: String, select: NSRange)? {
         let block = s.paragraphRange(for: sel)
         let text = s.substring(with: block)
         let re = try! NSRegularExpression(pattern: "^([ \\t]*[-*+][ \\t]+\\[)([ xX])(\\])", options: .anchorsMatchLines)
@@ -176,13 +176,31 @@ enum MarkdownCommands {
         return (block, ns as String, sel)
     }
 
-    // MARK: Copy as Rich Text
+    /// What a command does to the selection, or nil if there's nothing for it to do.
+    public static func change(for kind: MarkdownFormat, in s: NSString, selection sel: NSRange)
+        -> (range: NSRange, text: String, select: NSRange)? {
+        switch kind {
+        case .bold: return MarkdownCommands.toggleWrap("**", in: s, selection: sel)
+        case .italic: return MarkdownCommands.toggleWrap("*", in: s, selection: sel)
+        case .strike: return MarkdownCommands.toggleWrap("~~", in: s, selection: sel)
+        case .code: return MarkdownCommands.toggleWrap("`", in: s, selection: sel)
+        case .link: return MarkdownCommands.link(in: s, selection: sel)
+        case .heading1: return MarkdownCommands.setLines(.heading(1), in: s, selection: sel)
+        case .heading2: return MarkdownCommands.setLines(.heading(2), in: s, selection: sel)
+        case .heading3: return MarkdownCommands.setLines(.heading(3), in: s, selection: sel)
+        case .body: return MarkdownCommands.setLines(.heading(0), in: s, selection: sel)
+        case .bullets: return MarkdownCommands.setLines(.bullet, in: s, selection: sel)
+        case .numbers: return MarkdownCommands.setLines(.numbered, in: s, selection: sel)
+        case .tasks: return MarkdownCommands.setLines(.task, in: s, selection: sel)
+        case .tick: return MarkdownCommands.toggleTasks(in: s, selection: sel)
+        case .quote: return MarkdownCommands.setLines(.quote, in: s, selection: sel)
+        }
+    }
 
-    /// Puts Markdown on the pasteboard as rich text (for Mail, Pages, Word…), as HTML (for web
-    /// apps), and as the Markdown itself (for plain-text apps).
-    static func copyAsRichText(_ markdown: String, baseURL: URL?, to pb: NSPasteboard = .general) {
+    /// The page behind Copy as Rich Text: the Markdown as HTML, styled for Mail, Pages, Word…
+    public static func richTextHTML(_ markdown: String, baseURL: URL?) -> String {
         let body = MarkdownHTML.render(markdown, baseURL: baseURL)
-        let html = """
+        return """
         <!DOCTYPE html><html><head><meta charset="utf-8"><style>
         body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.4; }
         code, pre { font-family: Menlo, Consolas, monospace; font-size: 13px; }
@@ -191,16 +209,5 @@ enum MarkdownCommands {
         table { border-collapse: collapse; } th, td { border: 1px solid #ccc; padding: 4px 8px; }
         </style></head><body>\(body)</body></html>
         """
-        let data = Data(html.utf8)
-        let rich = NSAttributedString(html: data, options: [.characterEncoding: String.Encoding.utf8.rawValue],
-                                      documentAttributes: nil)
-        pb.clearContents()
-        pb.declareTypes([.rtf, .html, .string], owner: nil)
-        if let rich, let rtf = rich.rtf(from: NSRange(location: 0, length: rich.length),
-                                        documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
-            pb.setData(rtf, forType: .rtf)
-        }
-        pb.setString(html, forType: .html)
-        pb.setString(markdown, forType: .string)
     }
 }

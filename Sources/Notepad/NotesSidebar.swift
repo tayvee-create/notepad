@@ -1,14 +1,7 @@
 import AppKit
+import NotepadCore
 import SwiftUI
 import UniformTypeIdentifiers
-
-/// One text file in the notes folder, as the sidebar shows it.
-struct Note: Identifiable, Equatable {
-    let url: URL
-    let modified: Date
-    let snippet: String
-    var id: URL { url }
-}
 
 /// The notes folder: the default folder from Settings (e.g. iCloud Drive › Notepad) or, if none
 /// is set, the folder of the file in the front tab. Watched for changes and shared by every
@@ -23,9 +16,8 @@ final class NotesFolder: ObservableObject {
 
     private var source: DispatchSourceFileSystemObject?
     private var reloadWork: DispatchWorkItem?
-    private let reader = DispatchQueue(label: "notepad.notes", qos: .userInitiated)
+    private let library = NoteLibrary()
     private var generation = 0
-    private static let limit = 500
 
     private init() {
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
@@ -48,6 +40,11 @@ final class NotesFolder: ObservableObject {
         watch()
         notes = []
         setNeedsReload(after: 0)
+    }
+
+    /// The notes that contain every word of the query; called back on the main thread.
+    func search(_ query: String, in notes: [Note], done: @escaping ([SearchHit]) -> Void) {
+        library.search(query, in: notes, done: done)
     }
 
     /// Lists the folder again a moment from now (a burst of changes counts once).
@@ -76,114 +73,10 @@ final class NotesFolder: ObservableObject {
         guard let folder else { notes = []; return }
         generation += 1
         let wanted = generation
-        reader.async { [weak self] in
-            let found = Self.scan(folder)
-            DispatchQueue.main.async {
-                guard let self, self.generation == wanted, self.folder == folder else { return }
-                if self.notes != found { self.notes = found }
-            }
+        library.list(folder) { [weak self] found in
+            guard let self, self.generation == wanted, self.folder == folder else { return }
+            if self.notes != found { self.notes = found }
         }
-    }
-
-    private static func scan(_ folder: URL) -> [Note] {
-        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey, .contentTypeKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
-                                                                 options: [.skipsHiddenFiles])) ?? []
-        var notes: [Note] = []
-        for url in urls {
-            guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
-                  let type = v.contentType, type.conforms(to: .text), !type.conforms(to: .rtf) else { continue }
-            notes.append(Note(url: url, modified: v.contentModificationDate ?? .distantPast, snippet: ""))
-        }
-        notes.sort { $0.modified > $1.modified }
-        return notes.prefix(limit).map { Note(url: $0.url, modified: $0.modified, snippet: snippet($0.url)) }
-    }
-
-    // MARK: Search
-
-    /// File text by URL, kept until the file changes, so searching as you type stays quick.
-    /// Only touched on the `reader` queue.
-    private var textCache: [URL: (modified: Date, text: String)] = [:]
-    private static let searchReadLimit = 4_000_000     // bytes read from one file when searching
-
-    /// Notes whose name or text contains every word of the query (any case, any accents),
-    /// newest first, each with the line where the text first matches. Called back on the main thread.
-    func search(_ query: String, in notes: [Note], done: @escaping ([SearchHit]) -> Void) {
-        let words = SearchHit.words(query)
-        guard !words.isEmpty else { return done([]) }
-        reader.async { [weak self] in
-            guard let self else { return }
-            var hits: [SearchHit] = []
-            for note in notes {
-                let text = self.text(of: note)
-                let name = note.url.lastPathComponent
-                guard words.allSatisfy({ SearchHit.find($0, in: name) != nil || SearchHit.find($0, in: text) != nil })
-                else { continue }
-                hits.append(SearchHit(note: note, line: SearchHit.line(in: text, words: words)))
-            }
-            // Forget files that have gone.
-            let present = Set(notes.map(\.url))
-            self.textCache = self.textCache.filter { present.contains($0.key) }
-            DispatchQueue.main.async { done(hits) }
-        }
-    }
-
-    private func text(of note: Note) -> String {
-        if let hit = textCache[note.url], hit.modified == note.modified { return hit.text }
-        guard let handle = try? FileHandle(forReadingFrom: note.url) else { return "" }
-        defer { try? handle.close() }
-        let data = (try? handle.read(upToCount: Self.searchReadLimit)) ?? Data()
-        let text = TextEncoding.decode(data)?.0 ?? String(decoding: data, as: UTF8.self)
-        textCache[note.url] = (note.modified, text)
-        return text
-    }
-
-    /// The first few lines of a file, for its card.
-    private static func snippet(_ url: URL) -> String {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? handle.close() }
-        let data = (try? handle.read(upToCount: 2048)) ?? Data()
-        var text: String
-        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xEF, 0xBB, 0xBF]) {
-            text = TextEncoding.decode(data.count % 2 == 0 || data.starts(with: [0xEF]) ? data : data.dropLast())?.0 ?? ""
-        } else {
-            text = String(decoding: data, as: UTF8.self)   // a character cut off at the end just shows as �
-        }
-        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
-        let lines = text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        return lines.prefix(3).joined(separator: "\n")
-    }
-}
-
-/// One search result: the note, and the line of its text that matches (nil if only its name does).
-struct SearchHit: Identifiable, Equatable {
-    let note: Note
-    let line: String?
-    var id: URL { note.url }
-
-    static let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-
-    static func words(_ query: String) -> [String] {
-        query.split(whereSeparator: \.isWhitespace).map(String.init)
-    }
-
-    static func find(_ word: String, in text: String) -> Range<String.Index>? {
-        text.range(of: word, options: options)
-    }
-
-    /// The line holding the earliest match, trimmed to a short stretch around it.
-    static func line(in text: String, words: [String]) -> String? {
-        guard let first = words.compactMap({ find($0, in: text) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
-        let lineRange = text.lineRange(for: first)
-        var line = String(text[lineRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-        // Long line: keep about 40 characters before the match.
-        let offset = text.distance(from: lineRange.lowerBound, to: first.lowerBound)
-        if offset > 40, line.count > 90 {
-            line = "…" + line.dropFirst(offset - 30)
-        }
-        return String(line.prefix(160))
     }
 }
 
@@ -423,16 +316,8 @@ enum NoteActions {
         }
     }
 
-    /// The name to rename to: tidied, with the old extension if none was typed. Nil if it can't be used.
-    static func newName(_ typed: String, for url: URL) -> String? {
-        var name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/"), !name.contains(":"), !name.hasPrefix(".") else { return nil }
-        if (name as NSString).pathExtension.isEmpty, !url.pathExtension.isEmpty { name += "." + url.pathExtension }
-        return name
-    }
-
     static func perform(rename url: URL, to typed: String) {
-        guard let name = newName(typed, for: url) else {
+        guard let name = NoteFiles.newName(typed, for: url) else {
             return tell("“\(typed)” can't be used as a name.", "Names can't be empty, start with a full stop, or contain / or :.")
         }
         guard name != url.lastPathComponent else { return }
@@ -449,49 +334,14 @@ enum NoteActions {
             return
         }
         do {
-            try moveFile(url, to: target, caseOnly: sameFile)
+            try NoteFiles.moveFile(url, to: target, caseOnly: sameFile)
         } catch {
             tell("“\(url.lastPathComponent)” couldn't be renamed.", error.localizedDescription)
         }
         NotesFolder.shared.setNeedsReload()
     }
 
-    /// Moves a file with file coordination (so iCloud and other apps hear of it). A change of
-    /// capitals only goes by way of a temporary name, since the disk treats both names as one.
-    static func moveFile(_ url: URL, to target: URL, caseOnly: Bool) throws {
-        var failure: Error?
-        var coordError: NSError?
-        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forMoving,
-                                                         writingItemAt: target, options: .forReplacing,
-                                                         error: &coordError) { from, to in
-            do {
-                if caseOnly {
-                    let temp = from.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
-                    try FileManager.default.moveItem(at: from, to: temp)
-                    try FileManager.default.moveItem(at: temp, to: to)
-                } else {
-                    try FileManager.default.moveItem(at: from, to: to)
-                }
-            } catch { failure = error }
-        }
-        if let error = coordError ?? failure { throw error }
-    }
-
     // MARK: Duplicate
-
-    /// "House copy.txt", then "House copy 2.txt" and so on, as Finder names them.
-    static func copyURL(for url: URL) -> URL {
-        let folder = url.deletingLastPathComponent()
-        let base = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension.isEmpty ? "" : "." + url.pathExtension
-        var n = 1
-        while true {
-            let name = n == 1 ? "\(base) copy\(ext)" : "\(base) copy \(n)\(ext)"
-            let candidate = folder.appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
-            n += 1
-        }
-    }
 
     static func duplicate(_ url: URL) {
         // An open note with unsaved changes: copy what's on screen, not the older file.
@@ -499,7 +349,7 @@ enum NoteActions {
             doc.autosaveNow()
         }
         do {
-            try FileManager.default.copyItem(at: url, to: copyURL(for: url))
+            try FileManager.default.copyItem(at: url, to: NoteFiles.copyURL(for: url))
         } catch {
             tell("“\(url.lastPathComponent)” couldn't be duplicated.", error.localizedDescription)
         }

@@ -1,18 +1,22 @@
+#if canImport(UIKit)
+import UIKit
+#else
 import AppKit
+#endif
 
 /// Lines up the columns of Markdown tables on screen only. Extra room is drawn after a character
 /// (the kern attribute); no character is added or removed, so what's saved, copied and searched
 /// is exactly the text as typed.
-enum TableAligner {
+public enum TableAligner {
     private static let pipe: unichar = 124, backslash: unichar = 92
 
     /// Lines up every table in the text.
-    static func alignAll(_ storage: NSTextStorage, font: NSFont) {
+    public static func alignAll(_ storage: NSTextStorage, font: PlatformFont) {
         align(storage, in: NSRange(location: 0, length: storage.length), font: font)
     }
 
     /// After an edit: lines up just the table around it, so big files stay quick.
-    static func align(_ storage: NSTextStorage, around edited: NSRange, font: NSFont) {
+    public static func align(_ storage: NSTextStorage, around edited: NSRange, font: PlatformFont) {
         let s = storage.mutableString
         let start = min(edited.location, s.length)
         var region = s.lineRange(for: NSRange(location: start, length: min(edited.length, s.length - start)))
@@ -30,7 +34,7 @@ enum TableAligner {
     }
 
     /// Back to normal: the text as it is.
-    static func clear(_ storage: NSTextStorage) {
+    public static func clear(_ storage: NSTextStorage) {
         apply([], to: storage, in: NSRange(location: 0, length: storage.length))
     }
 
@@ -47,7 +51,7 @@ enum TableAligner {
         var isRule = false
     }
 
-    private static func align(_ storage: NSTextStorage, in region: NSRange, font: NSFont) {
+    private static func align(_ storage: NSTextStorage, in region: NSRange, font: PlatformFont) {
         let s = storage.mutableString
         var rooms: [Room] = []
         var measure = Measure(font: font)
@@ -165,11 +169,11 @@ enum TableAligner {
 
     /// Widths of cell text in the note's font. Plain letters in a fixed-width font are just counted.
     private struct Measure {
-        let font: NSFont
+        let font: PlatformFont
         private let advance: CGFloat?
         private var known: [String: CGFloat] = [:]
 
-        init(font: NSFont) {
+        init(font: PlatformFont) {
             self.font = font
             let widths = ["i", "W", " ", "|"].map { ($0 as NSString).size(withAttributes: [.font: font]).width }
             advance = widths.allSatisfy { abs($0 - widths[0]) < 0.001 } ? widths[0] : nil

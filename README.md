@@ -86,5 +86,10 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing
 - .LOG: a file starting with `.LOG` gets the time and date appended on opening (Windows Notepad trick)
 
+## How the code is arranged
+`Sources/NotepadCore` holds everything that isn't specific to the Mac (encodings, formatting, the Markdown conversion, table layout, note search and naming) and also builds for iOS; `Sources/Notepad` is the Mac app. [FEATURES.md](FEATURES.md) lists what each version has.
+
 ## Testing
+`swift test` checks the shared code.
+
 `NOTEPAD_SNAPSHOT=out.png build/Notepad.app/Contents/MacOS/Notepad file.txt` renders the front window to a PNG and quits (no Screen Recording permission needed). Add `NOTEPAD_APPEARANCE=dark` (or `light`) to force an appearance, `NOTEPAD_DUMP=1` to print the window's view tree, `NOTEPAD_RESIZE=1400x700` to resize the window after it opens. Settings can be overridden for one run with arguments, e.g. `-wordWrap '<true/>'` or `-lineNumbers '<false/>'`. Always add `-ApplePersistenceIgnoreState YES` to test runs, or macOS restores your own open windows into the test copy. Snapshot runs leave your saved tabs alone; add `NOTEPAD_SESSION_DIR=/some/folder` to give a test run a session of its own. The README screenshots in `docs/` were made this way.

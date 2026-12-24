@@ -1,4 +1,5 @@
 import AppKit
+import NotepadCore
 
 /// Restoring tabs, as Windows 11 Notepad does: quitting keeps every tab, unsaved text included,
 /// and the next launch puts them back in their windows. Unsaved text is also written to disk a

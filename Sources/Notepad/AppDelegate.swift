@@ -1,4 +1,5 @@
 import AppKit
+import NotepadCore
 
 /// App-wide settings, remembered between launches.
 enum Settings {

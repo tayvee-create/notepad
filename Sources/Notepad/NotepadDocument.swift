@@ -1,4 +1,5 @@
 import AppKit
+import NotepadCore
 import SwiftUI
 
 final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelegate {
@@ -183,14 +184,8 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let br = lineEnding.characters   // the file's own line break, so the stamp doesn't mix styles
         // As Windows: a line break, then the stamp (a blank line if the file already ended with one).
         textView.setSelectedRange(NSRange(location: end, length: 0))
-        textView.insertText(br + Self.timeDateString() + br, replacementRange: NSRange(location: end, length: 0))
+        textView.insertText(br + TextStats.timeDate() + br, replacementRange: NSRange(location: end, length: 0))
         textView.scrollRangeToVisible(textView.selectedRange())
-    }
-
-    static func timeDateString() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm dd/MM/yyyy"
-        return f.string(from: Date())
     }
 
     private func applyStatusBar(_ show: Bool) {
@@ -219,7 +214,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         let lineStart = lines.starts[lineIndex]
         let col = (s.substring(with: NSRange(location: lineStart, length: caret - lineStart)) as String).count + 1
 
-        if totals == nil { totals = Self.count(tv.string) }
+        if totals == nil { totals = TextStats.count(tv.string) }
         let (totalWords, totalChars) = totals!
         let charNoun = totalChars == 1 ? "character" : "characters"
         let wordNoun = totalWords == 1 ? "word" : "words"
@@ -228,7 +223,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
             if let cached = selectionTotals, cached.range == sel {
                 bar.counts.stringValue = "\(n(cached.words)) of \(n(totalWords)) \(wordNoun), \(n(cached.chars)) of \(n(totalChars)) \(charNoun)"
             } else if sel.length < 200_000 {
-                let selected = Self.count(s.substring(with: sel))
+                let selected = TextStats.count(s.substring(with: sel))
                 selectionTotals = (sel, selected.words, selected.chars)
                 bar.counts.stringValue = "\(n(selected.words)) of \(n(totalWords)) \(wordNoun), \(n(selected.chars)) of \(n(totalChars)) \(charNoun)"
             } else {
@@ -238,7 +233,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, let tv = self.textView, tv.selectedRange() == sel,
                           NSMaxRange(sel) <= tv.textStorage!.length else { return }
-                    let selected = Self.count(tv.textStorage!.mutableString.substring(with: sel))
+                    let selected = TextStats.count(tv.textStorage!.mutableString.substring(with: sel))
                     self.selectionTotals = (sel, selected.words, selected.chars)
                     self.updateStatus()
                 }
@@ -260,12 +255,6 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         return f
     }()
     private static func number(_ v: Int) -> String { numberFormat.string(from: NSNumber(value: v)) ?? "\(v)" }
-
-    private static func count(_ str: String) -> (words: Int, chars: Int) {
-        var words = 0
-        str.enumerateSubstrings(in: str.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in words += 1 }
-        return (words, str.count)
-    }
 
     /// Ln/Col and counts once per pass of the run loop, however many edits and selection changes came in.
     private func setNeedsStatus() {
@@ -705,23 +694,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         tv.window?.makeFirstResponder(tv)
         let s = tv.string as NSString
         let sel = tv.selectedRange()
-        let change: (range: NSRange, text: String, select: NSRange)?
-        switch kind {
-        case .bold: change = MarkdownCommands.toggleWrap("**", in: s, selection: sel)
-        case .italic: change = MarkdownCommands.toggleWrap("*", in: s, selection: sel)
-        case .strike: change = MarkdownCommands.toggleWrap("~~", in: s, selection: sel)
-        case .code: change = MarkdownCommands.toggleWrap("`", in: s, selection: sel)
-        case .link: change = MarkdownCommands.link(in: s, selection: sel)
-        case .heading1: change = MarkdownCommands.setLines(.heading(1), in: s, selection: sel)
-        case .heading2: change = MarkdownCommands.setLines(.heading(2), in: s, selection: sel)
-        case .heading3: change = MarkdownCommands.setLines(.heading(3), in: s, selection: sel)
-        case .body: change = MarkdownCommands.setLines(.heading(0), in: s, selection: sel)
-        case .bullets: change = MarkdownCommands.setLines(.bullet, in: s, selection: sel)
-        case .numbers: change = MarkdownCommands.setLines(.numbered, in: s, selection: sel)
-        case .tasks: change = MarkdownCommands.setLines(.task, in: s, selection: sel)
-        case .tick: change = MarkdownCommands.toggleTasks(in: s, selection: sel)
-        case .quote: change = MarkdownCommands.setLines(.quote, in: s, selection: sel)
-        }
+        let change = MarkdownCommands.change(for: kind, in: s, selection: sel)
         guard let change else { return NSSound.beep() }
         if s.substring(with: change.range) == change.text { return tv.setSelectedRange(change.select) }
         replaceText(change, actionName: kind.title)
@@ -762,7 +735,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         if url.lastPathComponent.caseInsensitiveCompare(target.lastPathComponent) == .orderedSame {
             // Only the capitals change: NSDocument's move would see the "existing" file and refuse.
             do {
-                try NoteActions.moveFile(url, to: target, caseOnly: true)
+                try NoteFiles.moveFile(url, to: target, caseOnly: true)
                 fileURL = target
                 done(nil)
             } catch { done(error) }
@@ -853,7 +826,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     }
 
     @objc func insertTimeDate(_ sender: Any?) {
-        textView.insertText(Self.timeDateString(), replacementRange: textView.selectedRange())
+        textView.insertText(TextStats.timeDate(), replacementRange: textView.selectedRange())
     }
 
     @objc func goToLine(_ sender: Any?) {
@@ -1112,7 +1085,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     /// A new note's first save: into the default folder, named after its first line.
     private func autosaveNewNote() {
         guard Settings.autosave, !autosaveFailed, let window = windowControllers.first?.window,
-              window.attachedSheet == nil, let url = Self.newNoteURL(for: sessionText) else { return }
+              window.attachedSheet == nil, let url = NoteFiles.newNoteURL(for: sessionText, in: SaveLocation.usableFolder) else { return }
         if textView?.hasMarkedText() == true { return scheduleAutosave() }
         save(to: url, ofType: fileType ?? "public.plain-text", for: .saveAsOperation) { [weak self] error in
             guard let self else { return }
@@ -1125,32 +1098,9 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         }
     }
 
-    /// A file name from a note's first line with any text: "House" → "House.txt" ("House 2.txt"
-    /// if that's taken), or nil if the note is blank or there's no default folder.
-    static func newNoteURL(for text: String, in folder: URL? = SaveLocation.usableFolder, keeping current: URL? = nil) -> URL? {
-        guard let folder, let name = noteName(for: text) else { return nil }
-        for n in 1...999 {
-            let url = folder.appendingPathComponent(n == 1 ? "\(name).txt" : "\(name) \(n).txt")
-            if url.standardizedFileURL == current?.standardizedFileURL { return url }
-            if !FileManager.default.fileExists(atPath: url.path) { return url }
-        }
-        return nil
-    }
-
-    /// The first line with any text, made safe for a file name and kept short.
-    static func noteName(for text: String) -> String? {
-        guard let line = text.split(whereSeparator: \.isNewline).lazy
-            .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) else { return nil }
-        var name = String(line.map { "/:\\".contains($0) || $0.isNewline || $0.asciiValue.map { $0 < 32 } == true ? "-" : $0 })
-        while name.hasPrefix(".") { name.removeFirst() }
-        if name.count > 60 { name = String(name.prefix(60)) }
-        name = name.trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : name
-    }
-
     /// An autosave-named note whose first line changed: rename its file to match.
     private func renameToFirstLine() {
-        guard let url = fileURL, let wanted = Self.newNoteURL(for: sessionText, in: url.deletingLastPathComponent(), keeping: url),
+        guard let url = fileURL, let wanted = NoteFiles.newNoteURL(for: sessionText, in: url.deletingLastPathComponent(), keeping: url),
               wanted.standardizedFileURL != url.standardizedFileURL else { return }
         do {
             try FileManager.default.moveItem(at: url, to: wanted)
@@ -1171,7 +1121,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
     func autosaveBeforeQuitting() -> Bool {
         autosaveWork?.cancel()
         if fileURL == nil {
-            guard Settings.autosave, !autosaveFailed, let url = Self.newNoteURL(for: sessionText) else { return true }
+            guard Settings.autosave, !autosaveFailed, let url = NoteFiles.newNoteURL(for: sessionText, in: SaveLocation.usableFolder) else { return true }
             do {
                 try writeSafely(to: url, ofType: fileType ?? "public.plain-text", for: .saveAsOperation)
                 fileURL = url

@@ -1,7 +1,7 @@
 import Foundation
 
 /// File encodings, named as Windows Notepad names them.
-enum TextEncoding: String, CaseIterable {
+public enum TextEncoding: String, CaseIterable {
     case utf8 = "UTF-8"
     case utf8BOM = "UTF-8 with BOM"
     case utf16LE = "UTF-16 LE"
@@ -10,7 +10,7 @@ enum TextEncoding: String, CaseIterable {
 
     /// Works out the encoding from a byte-order mark, else UTF-8, else ANSI (Windows-1252).
     /// nil when a byte-order mark promises an encoding the rest of the file doesn't match.
-    static func decode(_ data: Data) -> (String, TextEncoding)? {
+    public static func decode(_ data: Data) -> (String, TextEncoding)? {
         let b = [UInt8](data.prefix(3))
         if b.count >= 3, b[0] == 0xEF, b[1] == 0xBB, b[2] == 0xBF {
             return String(data: Data(data.dropFirst(3)), encoding: .utf8).map { ($0, .utf8BOM) }
@@ -28,7 +28,7 @@ enum TextEncoding: String, CaseIterable {
     }
 
     /// nil when the text has characters this encoding can't hold (only possible for ANSI).
-    func encode(_ s: String) -> Data? {
+    public func encode(_ s: String) -> Data? {
         switch self {
         case .utf8: return Data(s.utf8)
         case .utf8BOM: return Data([0xEF, 0xBB, 0xBF]) + Data(s.utf8)
@@ -42,7 +42,7 @@ enum TextEncoding: String, CaseIterable {
 /// Windows-1252 done by hand, as Windows does it: the five bytes the code page leaves
 /// undefined (81, 8D, 8F, 90, 9D) map to the matching control characters, so every byte
 /// reads in and saves back out unchanged. (Foundation's .windowsCP1252 rejects them.)
-enum ANSI {
+public enum ANSI {
     private static let high: [UInt32] = [   // bytes 0x80...0x9F
         0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
         0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
@@ -55,7 +55,7 @@ enum ANSI {
         return map
     }()
 
-    static func decode(_ data: Data) -> String {
+    public static func decode(_ data: Data) -> String {
         var scalars = String.UnicodeScalarView()
         scalars.reserveCapacity(data.count)
         for byte in data {
@@ -65,7 +65,7 @@ enum ANSI {
         return String(scalars)
     }
 
-    static func encode(_ s: String) -> Data? {
+    public static func encode(_ s: String) -> Data? {
         var out = Data()
         out.reserveCapacity(s.utf8.count)
         for scalar in s.unicodeScalars {
@@ -80,12 +80,12 @@ enum ANSI {
 
 /// Line break styles. The text keeps a file's own breaks exactly as read, so mixed breaks and
 /// stray CRs save back unchanged; new breaks (Return, paste) use the file's main style.
-enum LineEnding: String, CaseIterable {
+public enum LineEnding: String, CaseIterable {
     case crlf = "Windows (CRLF)"
     case lf = "Unix (LF)"
     case cr = "Macintosh (CR)"
 
-    var characters: String {
+    public var characters: String {
         switch self {
         case .crlf: return "\r\n"
         case .lf: return "\n"
@@ -94,7 +94,7 @@ enum LineEnding: String, CaseIterable {
     }
 
     /// The most common line break in the text, or nil if it has none.
-    static func detect(in s: String) -> LineEnding? {
+    public static func detect(in s: String) -> LineEnding? {
         var crlf = 0, lf = 0, cr = 0
         let u = Array(s.utf16)
         var i = 0
@@ -112,15 +112,15 @@ enum LineEnding: String, CaseIterable {
     }
 
     /// Every line break in `s` (CRLF, LF or CR) turned into `breakString`.
-    static func convert(_ s: String, to breakString: String) -> String {
+    public static func convert(_ s: String, to breakString: String) -> String {
         let lf = normalise(s)
         return breakString == "\n" ? lf : lf.replacingOccurrences(of: "\n", with: breakString)
     }
 
-    static func convert(_ s: String, to ending: LineEnding) -> String { convert(s, to: ending.characters) }
+    public static func convert(_ s: String, to ending: LineEnding) -> String { convert(s, to: ending.characters) }
 
     /// Turns every kind of line break into \n.
-    static func normalise(_ s: String) -> String {
+    public static func normalise(_ s: String) -> String {
         // Check code units: Swift treats "\r\n" as one Character, so s.contains("\r") misses it.
         guard s.utf16.contains(13) else { return s }
         return s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
