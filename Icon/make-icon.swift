@@ -1,8 +1,9 @@
 // Draws the Notepad app icon at every size and builds Notepad.icns.
+// Also draws the iPhone and iPad icon, which fills its square (iOS rounds the corners itself).
 // Run: swift Icon/make-icon.swift  (from the project folder)
 import AppKit
 
-func draw(_ px: Int) -> NSBitmapImageRep {
+func draw(_ px: Int, fullBleed: Bool = false) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -16,7 +17,8 @@ func draw(_ px: Int) -> NSBitmapImageRep {
     let tileRect = NSRect(x: 100, y: 100, width: 824, height: 824)
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: NSColor.black.withAlphaComponent(0.3).cgColor)
-    let tile = NSBezierPath(roundedRect: tileRect, xRadius: 185, yRadius: 185)
+    let tile = fullBleed ? NSBezierPath(rect: NSRect(x: 0, y: 0, width: 1024, height: 1024))
+        : NSBezierPath(roundedRect: tileRect, xRadius: 185, yRadius: 185)
     NSColor(calibratedRed: 0.1, green: 0.35, blue: 0.8, alpha: 1).setFill()
     tile.fill()
     ctx.restoreGState()
@@ -89,4 +91,11 @@ for base in [16, 32, 128, 256, 512] {
     }
 }
 try! draw(1024).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "Icon/Notepad-1024.png"))
+// The App Store refuses an icon with transparency, so this one is flattened.
+let square = draw(1024, fullBleed: true).cgImage!
+let opaque = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+opaque.draw(square, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+try! NSBitmapImageRep(cgImage: opaque.makeImage()!).representation(using: .png, properties: [:])!
+    .write(to: URL(fileURLWithPath: "Apps/iOS/Notepad/Assets.xcassets/AppIcon.appiconset/icon-1024.png"))
 print("done")

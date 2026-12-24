@@ -716,11 +716,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     /// After opening a search result: select the first match and flash it.
     func reveal(_ query: String) {
-        guard let tv = textView else { return }
-        let s = tv.string as NSString
-        let found = SearchHit.words(query).map { s.range(of: $0, options: SearchHit.options) }
-            .filter { $0.location != NSNotFound }.min { $0.location < $1.location }
-        guard let found else { return }
+        guard let tv = textView, let found = SearchHit.firstMatch(of: query, in: tv.string) else { return }
         tv.window?.makeFirstResponder(tv)
         tv.setSelectedRange(found)
         tv.scrollRangeToVisible(found)
@@ -760,12 +756,7 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
 
     private func renderPreview() {
         guard let preview, !preview.isHidden, let tv = textView else { return }
-        let folder = fileURL?.deletingLastPathComponent()
-        if ["html", "htm", "xhtml"].contains(fileURL?.pathExtension.lowercased() ?? "") {
-            preview.showPage(tv.string, folder: folder)
-        } else {
-            preview.show(MarkdownHTML.render(tv.string, baseURL: folder))
-        }
+        preview.show(tv.string, file: fileURL)
     }
 
     /// While typing, redraw the preview after a short pause rather than on every key.

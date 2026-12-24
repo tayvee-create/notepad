@@ -111,6 +111,18 @@ public enum LineEnding: String, CaseIterable {
         return lf >= cr ? .lf : .cr
     }
 
+    /// An edit's range, stretched so it never cuts a CRLF in half: Backspace after one takes both
+    /// characters, and typing in the middle of one goes before it.
+    public static func wholeBreaks(_ range: NSRange, in text: NSString) -> NSRange {
+        func splits(_ at: Int) -> Bool {
+            at > 0 && at < text.length && text.character(at: at - 1) == 13 && text.character(at: at) == 10
+        }
+        var start = range.location, end = NSMaxRange(range)
+        if splits(start) { start -= 1 }
+        if range.length == 0 { end = start } else if splits(end) { end += 1 }
+        return NSRange(location: start, length: end - start)
+    }
+
     /// Every line break in `s` (CRLF, LF or CR) turned into `breakString`.
     public static func convert(_ s: String, to breakString: String) -> String {
         let lf = normalise(s)

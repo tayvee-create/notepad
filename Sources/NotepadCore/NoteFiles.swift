@@ -9,9 +9,23 @@ public enum NoteFiles {
         for n in 1...999 {
             let url = folder.appendingPathComponent(n == 1 ? "\(name).txt" : "\(name) \(n).txt")
             if url.standardizedFileURL == current?.standardizedFileURL { return url }
-            if !FileManager.default.fileExists(atPath: url.path) { return url }
+            if !isTaken(url) { return url }
         }
         return nil
+    }
+
+    /// Whether there's a file at this address, counting one that's only in iCloud so far.
+    private static func isTaken(_ url: URL) -> Bool {
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+        return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholder.path)
+    }
+
+    /// Older systems stand a hidden ".House.txt.icloud" in for a file that's only in iCloud:
+    /// the address of the file it stands for, or nil if it isn't one of those.
+    static func cloudFile(forPlaceholder url: URL) -> URL? {
+        let name = url.lastPathComponent
+        guard name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > 8 else { return nil }
+        return url.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
     }
 
     /// The first line with any text, made safe for a file name and kept short.
@@ -63,7 +77,7 @@ public enum NoteFiles {
         while true {
             let name = n == 1 ? "\(base) copy\(ext)" : "\(base) copy \(n)\(ext)"
             let candidate = folder.appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            if !isTaken(candidate) { return candidate }
             n += 1
         }
     }

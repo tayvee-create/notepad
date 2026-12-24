@@ -6,9 +6,12 @@ public struct Note: Identifiable, Equatable {
     public let url: URL
     public let modified: Date
     public let snippet: String
+    /// False while the file is only in iCloud, so its text can't be shown or searched yet.
+    public let isDownloaded: Bool
     public var id: URL { url }
 
-    public init(url: URL, modified: Date, snippet: String) {
+    public init(url: URL, modified: Date, snippet: String, isDownloaded: Bool = true) {
+        self.isDownloaded = isDownloaded
         self.url = url
         self.modified = modified
         self.snippet = snippet
@@ -36,6 +39,25 @@ public struct SearchHit: Identifiable, Equatable {
         text.range(of: word, options: options)
     }
 
+    /// Where the first match in a whole note is, to show it once the note opens.
+    public static func firstMatch(of query: String, in text: String) -> NSRange? {
+        words(query).map { (text as NSString).range(of: $0, options: options) }
+            .filter { $0.location != NSNotFound }.min { $0.location < $1.location }
+    }
+
+    /// Every match in a result's line, to pick them out.
+    public static func matches(of query: String, in line: AttributedString) -> [Range<AttributedString.Index>] {
+        var found: [Range<AttributedString.Index>] = []
+        for word in words(query) {
+            var from = line.startIndex
+            while from < line.endIndex, let r = line[from...].range(of: word, options: options) {
+                found.append(r)
+                from = r.upperBound
+            }
+        }
+        return found
+    }
+
     /// The line holding the earliest match, trimmed to a short stretch around it.
     public static func line(in text: String, words: [String]) -> String? {
         guard let first = words.compactMap({ find($0, in: text) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
@@ -55,29 +77,47 @@ public final class NoteLibrary {
     private let reader = DispatchQueue(label: "notepad.notes", qos: .userInitiated)
     private static let limit = 500
 
-    public init() {}
+    private let fetchesFromCloud: Bool
+
+    /// `fetchesFromCloud`: list files that are only in iCloud straight away, without their text, and
+    /// ask for them to be downloaded, rather than waiting for each one.
+    public init(fetchesFromCloud: Bool = false) { self.fetchesFromCloud = fetchesFromCloud }
 
     /// The notes in a folder, newest first; called back on the main thread.
     public func list(_ folder: URL, done: @escaping ([Note]) -> Void) {
-        reader.async {
-            let found = Self.scan(folder)
+        reader.async { [fetchesFromCloud] in
+            let found = Self.scan(folder, fetchesFromCloud: fetchesFromCloud)
             DispatchQueue.main.async { done(found) }
         }
     }
 
     /// Text files only, newest first.
-    private static func scan(_ folder: URL) -> [Note] {
+    private static func scan(_ folder: URL, fetchesFromCloud: Bool) -> [Note] {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey, .contentTypeKey]
+            + (fetchesFromCloud ? [.ubiquitousItemDownloadingStatusKey, .isHiddenKey] : [])
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
-                                                                 options: [.skipsHiddenFiles])) ?? []
+                                                                 options: fetchesFromCloud ? [] : [.skipsHiddenFiles])) ?? []
         var notes: [Note] = []
         for url in urls {
-            guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
-                  let type = v.contentType, type.conforms(to: .text), !type.conforms(to: .rtf) else { continue }
-            notes.append(Note(url: url, modified: v.contentModificationDate ?? .distantPast, snippet: ""))
+            guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+            if let real = NoteFiles.cloudFile(forPlaceholder: url) {
+                guard fetchesFromCloud, let type = UTType(filenameExtension: real.pathExtension),
+                      type.conforms(to: .text), !type.conforms(to: .rtf) else { continue }
+                notes.append(Note(url: real, modified: v.contentModificationDate ?? .distantPast, snippet: "", isDownloaded: false))
+                continue
+            }
+            guard !(fetchesFromCloud && v.isHidden == true), let type = v.contentType, type.conforms(to: .text), !type.conforms(to: .rtf) else { continue }
+            notes.append(Note(url: url, modified: v.contentModificationDate ?? .distantPast, snippet: "",
+                              isDownloaded: !fetchesFromCloud || v.ubiquitousItemDownloadingStatus != .notDownloaded))
         }
         notes.sort { $0.modified > $1.modified }
-        return notes.prefix(limit).map { Note(url: $0.url, modified: $0.modified, snippet: snippet($0.url)) }
+        return notes.prefix(limit).map { note in
+            guard note.isDownloaded else {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: note.url)
+                return note
+            }
+            return Note(url: note.url, modified: note.modified, snippet: snippet(note.url))
+        }
     }
 
     // MARK: Search
@@ -110,6 +150,7 @@ public final class NoteLibrary {
     }
 
     private func text(of note: Note) -> String {
+        guard note.isDownloaded else { return "" }
         if let hit = textCache[note.url], hit.modified == note.modified { return hit.text }
         guard let handle = try? FileHandle(forReadingFrom: note.url) else { return "" }
         defer { try? handle.close() }

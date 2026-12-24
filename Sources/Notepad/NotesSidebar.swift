@@ -226,13 +226,9 @@ struct NotesSidebarView: View {
     /// A search result's line, with the words searched for picked out.
     private func highlighted(_ line: String, current: Bool) -> AttributedString {
         var out = AttributedString(line)
-        for word in SearchHit.words(query) {
-            var from = out.startIndex
-            while from < out.endIndex, let r = out[from...].range(of: word, options: SearchHit.options) {
-                out[r].font = .system(size: 11, weight: .bold, design: .monospaced)
-                if !current { out[r].foregroundColor = .primary; out[r].backgroundColor = Color.yellow.opacity(0.35) }
-                from = r.upperBound
-            }
+        for r in SearchHit.matches(of: query, in: out) {
+            out[r].font = .system(size: 11, weight: .bold, design: .monospaced)
+            if !current { out[r].foregroundColor = .primary; out[r].backgroundColor = Color.yellow.opacity(0.35) }
         }
         return out
     }

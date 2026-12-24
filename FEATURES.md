@@ -7,26 +7,29 @@ One list for every version of Notepad, so they stay in step. Update it in the sa
 - **Planned**: wanted, not started
 - **n/a**: doesn't make sense there (the reason is in the notes)
 
-There is no iPad or iPhone app yet. How each feature behaves in detail is in the [README](README.md#features).
+The iPad and iPhone app is a first, basic version, not released yet. How each feature behaves in detail is in the [README](README.md#features).
 
 | Feature | Mac | iPad | iPhone | Notes |
 |---|---|---|---|---|
-| Open, edit and save text files | Done | Planned | Planned | |
-| Encodings and line endings kept exactly | Done | Core | Core | A file must save back byte for byte |
-| Markdown preview | Done | Core | Core | iPhone: text or preview, one at a time |
-| HTML preview | Done | Core | Core | Page scripts off; files only from the page's own folder |
+| Open, edit and save text files | Done | Done | Done | iOS: the text files in the notes folder |
+| Encodings and line endings kept exactly | Done | Done | Done | A file must save back byte for byte |
+| Choose a file's encoding or line ending | Done | Planned | Planned | iOS offers UTF-8 only when some text won't fit the file's encoding |
+| Markdown preview | Done | Done | Done | iPhone: text or preview, one at a time |
+| HTML preview | Done | Done | Done | Page scripts off; files only from the page's own folder |
 | Formatting commands and toolbar | Done | Core | Core | |
 | Copy as Rich Text | Done | Core | Core | Copying itself is separate on each |
 | Line Up Tables | Done | Core | Core | Display only: the text never changes |
-| Notes list with first lines | Done | Core | Core | iPhone: the opening screen |
-| Search all notes | Done | Core | Core | Ignores capitals and accents |
+| Notes list with first lines | Done | Done | Done | iPhone: the opening screen |
+| Search all notes | Done | Done | Done | Ignores capitals and accents |
 | Rename, duplicate, delete a note | Done | Core | Core | |
-| Autosave, new notes named from first line | Done | Core | Core | Only the naming is shared so far |
-| Reload when another app changes a file | Done | Core | Core | |
-| iCloud Drive notes folder | Done | Planned | Planned | iOS: you choose the folder once |
-| Tabs that come back, unsaved text included | Done | Planned | n/a | iPhone shows one note, but must never lose unsaved text |
+| Autosave, new notes named from first line | Done | Done | Done | iOS: always on |
+| Reload when another app changes a file | Done | Done | Done | Asks first if you have unsaved changes |
+| iCloud Drive notes folder | Done | Done | Done | iOS: you choose the folder once. Not yet tried on a real device with iCloud |
+| Unsaved text survives a crash or forced quit | Done | Done | Done | Kept on the device until the file is saved |
+| Tabs that come back | Done | Planned | n/a | iPhone shows one note at a time |
 | Zoom | Done | Planned | Planned | |
-| Light, Dark or Auto | Done | Planned | Planned | |
+| Follows Light and Dark Mode | Done | Done | Done | |
+| Choose Light, Dark or Auto in the app | Done | Planned | Planned | |
 | Status bar: line, column, counts | Done | Core | Core | |
 | Line numbers | Done | Core | Planned | |
 | Show invisibles | Done | Planned | Planned | |

@@ -4,7 +4,9 @@ import Foundation
 /// fenced code). The parser gives styled runs of text, each tagged with the blocks it sits in;
 /// this walks the runs, opening and closing HTML blocks as that nesting changes.
 public enum MarkdownHTML {
-    public static func render(_ markdown: String, baseURL: URL?) -> String {
+    /// `forPreview` gives links to files an address of our own (see `PreviewLink`): web views refuse
+    /// file links outright, before the app can ask about them.
+    public static func render(_ markdown: String, baseURL: URL?, forPreview: Bool = false) -> String {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full,
             failurePolicy: .returnPartiallyParsedIfPossible)
@@ -30,13 +32,13 @@ public enum MarkdownHTML {
                 html += escape(text)
                 continue
             }
-            html += inline(text, run: run, baseURL: baseURL)
+            html += inline(text, run: run, baseURL: baseURL, forPreview: forPreview)
         }
         for block in open.reversed() { html += closeTag(block.kind) }
         return html
     }
 
-    private static func inline(_ text: String, run: AttributedString.Runs.Run, baseURL: URL?) -> String {
+    private static func inline(_ text: String, run: AttributedString.Runs.Run, baseURL: URL?, forPreview: Bool) -> String {
         let style = run.inlinePresentationIntent ?? []
         if style.contains(.softBreak) { return "\n" }
         if style.contains(.lineBreak) { return "<br>" }
@@ -50,7 +52,10 @@ public enum MarkdownHTML {
         if style.contains(.stronglyEmphasized) { out = "<strong>\(out)</strong>" }
         if style.contains(.emphasized) { out = "<em>\(out)</em>" }
         if style.contains(.strikethrough) { out = "<del>\(out)</del>" }
-        if let link = run.link { out = "<a href=\"\(attr(link.absoluteString))\">\(out)</a>" }
+        if let link = run.link {
+            let address = forPreview ? PreviewLink.address(for: link) : link
+            out = "<a href=\"\(attr(address.absoluteString))\">\(out)</a>"
+        }
         return out
     }
 
@@ -144,7 +149,8 @@ public enum MarkdownHTML {
 
     /// The preview's own page: rendered Markdown goes inside #content.
     public static let previewPage = """
-    <!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    <!DOCTYPE html><html><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><style>
     :root { color-scheme: light dark; }
     body { font: 14px/1.55 -apple-system, sans-serif; margin: 0; padding: 14px 22px 40px;
            background: #fff; color: #1f2328; word-wrap: break-word; }
@@ -164,6 +170,10 @@ public enum MarkdownHTML {
     hr { border: 0; border-top: 2px solid #d1d9e0; margin: 1.5em 0; }
     img { max-width: 100%; }
     ul, ol { padding-left: 2em; } li > p { margin: .25em 0; }
+    @supports (-webkit-touch-callout: none) {   /* iPhone and iPad: a little larger */
+      html { -webkit-text-size-adjust: 100%; }
+      body { font-size: 16px; padding: 14px 16px 40px; } code, pre { font-size: 15px; }
+    }
     @media (prefers-color-scheme: dark) {
       body { background: #1e1e1e; color: #e6edf3; }
       h1, h2, th, td, hr, blockquote { border-color: #3d444d; }

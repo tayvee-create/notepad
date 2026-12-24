@@ -34,6 +34,12 @@ import AppKit
         #expect(LineEnding.detect(in: "a") == nil)
         #expect(LineEnding.convert("a\r\nb\nc\r", to: .crlf) == "a\r\nb\r\nc\r\n")
     }
+
+    @Test(arguments: [(2, 1, 1, 2), (1, 1, 1, 2), (2, 0, 1, 0), (0, 1, 0, 1), (3, 1, 3, 1), (2, 3, 1, 5), (3, 0, 3, 0), (7, 0, 7, 0)])
+    func editsNeverSplitACRLF(_ location: Int, _ length: Int, _ start: Int, _ whole: Int) {
+        #expect(LineEnding.wholeBreaks(NSRange(location: location, length: length), in: "a\r\nb\r\nc")      // breaks at 1–2 and 4–5
+            == NSRange(location: start, length: whole))
+    }
 }
 
 @Suite struct Formatting {
@@ -152,5 +158,40 @@ import AppKit
         #expect(Set(found.map(\.url.lastPathComponent)) == ["One.txt", "Two.txt"])
         let hits = await withCheckedContinuation { c in library.search("cafe MENU", in: found) { c.resume(returning: $0) } }
         #expect(hits.map(\.line) == ["the Café menu"])
+    }
+}
+
+@Suite struct Links {
+    @Test func onlyWebAndMailOpenWithoutAsking() throws {
+        let server = PreviewPageServer()
+        server.folder = URL(fileURLWithPath: "/tmp/notes")
+        func decide(_ s: String) throws -> PreviewLink {
+            PreviewLink.decide(try #require(URL(string: s)), page: PreviewPageServer.pageURL, server: server)
+        }
+        let page = PreviewPageServer.pageURL.absoluteString
+        #expect(try decide("https://example.com/#a") == .open(try #require(URL(string: "https://example.com/#a"))))
+        #expect(try decide("mailto:a@example.com") == .open(try #require(URL(string: "mailto:a@example.com"))))
+        #expect(try decide(page + "#part") == .stay)
+        #expect(try decide("about:blank#part") == .stay)
+        #expect(try decide("tel:123") == .ask(try #require(URL(string: "tel:123"))))
+        #expect(try decide("file:///etc/hosts") == .ask(URL(fileURLWithPath: "/etc/hosts")))
+        #expect(try decide("notepad-preview://page/%2e%2e/secret.txt") == .refuse)
+        guard case .ask(let file) = try decide("notepad-preview://page/b.html") else { Issue.record("should ask"); return }
+        #expect(file.lastPathComponent == "b.html" && file.isFileURL)
+    }
+
+    @Test func linksToOtherNotesAskInThePreview() throws {
+        let folder = URL(fileURLWithPath: "/tmp/my notes", isDirectory: true)
+        let html = MarkdownHTML.render("[a](Shopping%20list.txt)", baseURL: folder, forPreview: true)
+        #expect(html.contains("href=\"notepad-file:///tmp/my%20notes/Shopping%20list.txt\""))
+        let link = try #require(URL(string: "notepad-file:///tmp/my%20notes/Shopping%20list.txt"))
+        #expect(PreviewLink.decide(link, page: nil, server: PreviewPageServer()) == .ask(URL(fileURLWithPath: "/tmp/my notes/Shopping list.txt")))
+        #expect(MarkdownHTML.render("[a](b.txt)", baseURL: folder).contains("href=\"file:///"))    // copying as rich text
+    }
+
+    @Test func searchMatches() {
+        #expect(SearchHit.firstMatch(of: "menu CAFE", in: "the Café menu") == NSRange(location: 4, length: 4))
+        #expect(SearchHit.firstMatch(of: "x", in: "the") == nil)
+        #expect(SearchHit.matches(of: "a", in: AttributedString("banana")).count == 3)
     }
 }

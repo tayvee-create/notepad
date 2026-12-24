@@ -13,3 +13,6 @@ build/
 *.mobileprovision
 *.provisionprofile
 .env
+
+# Xcode, per person
+xcuserdata/

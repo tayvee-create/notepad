@@ -86,10 +86,28 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Stays quick in big files: line numbers update only around each edit, and in very large files the word and character counts catch up when you pause typing
 - .LOG: a file starting with `.LOG` gets the time and date appended on opening (Windows Notepad trick)
 
+## iPhone and iPad
+
+A first, basic version is in `Apps/iOS`. It isn't on the App Store yet: to try it, open `Apps/iOS/Notepad.xcodeproj` in Xcode and run it on iOS 16 or later.
+
+| iPhone | iPad |
+|---|---|
+| <img src="docs/ios-iphone.png" alt="The notes list on an iPhone" width="220"> | <img src="docs/ios-ipad.png" alt="The notes list, text and Markdown preview side by side on an iPad" width="560"> |
+
+- Choose your notes folder once, such as iCloud Drive › Notepad, to share notes with your Mac
+- Notes list with name, date and first lines, newest first, and search across every note. Notes that are only in iCloud are listed straight away and downloaded
+- iPhone: switch between the text and the preview. iPad: notes, text and preview side by side; the eye button hides the preview
+- The same Markdown and HTML preview as the Mac, with page scripts off; links other than web and email links ask first
+- Saves by itself 2 seconds after you stop typing, when you leave a note and when you leave the app. Until then your text is also kept on the device, so it survives the app being closed
+- Keeps each file's encoding and line endings exactly, as on the Mac. If text won't fit an ANSI file it asks before changing it to UTF-8
+- Never saves over a change made by another app or device: it asks which version to keep
+
+[FEATURES.md](FEATURES.md) lists what's still to come.
+
 ## How the code is arranged
-`Sources/NotepadCore` holds everything that isn't specific to the Mac (encodings, formatting, the Markdown conversion, table layout, note search and naming) and also builds for iOS; `Sources/Notepad` is the Mac app. [FEATURES.md](FEATURES.md) lists what each version has.
+`Sources/NotepadCore` holds everything that isn't specific to the Mac (encodings, formatting, the Markdown conversion, table layout, note search and naming) and also builds for iOS; `Sources/Notepad` is the Mac app and `Apps/iOS` the iPhone and iPad app. [FEATURES.md](FEATURES.md) lists what each version has.
 
 ## Testing
-`swift test` checks the shared code.
+`swift test` checks the shared code, including how the iPhone and iPad app opens, saves and keeps unsaved text. In a simulator, use a folder of sample notes under Files › On My iPhone.
 
 `NOTEPAD_SNAPSHOT=out.png build/Notepad.app/Contents/MacOS/Notepad file.txt` renders the front window to a PNG and quits (no Screen Recording permission needed). Add `NOTEPAD_APPEARANCE=dark` (or `light`) to force an appearance, `NOTEPAD_DUMP=1` to print the window's view tree, `NOTEPAD_RESIZE=1400x700` to resize the window after it opens. Settings can be overridden for one run with arguments, e.g. `-wordWrap '<true/>'` or `-lineNumbers '<false/>'`. Always add `-ApplePersistenceIgnoreState YES` to test runs, or macOS restores your own open windows into the test copy. Snapshot runs leave your saved tabs alone; add `NOTEPAD_SESSION_DIR=/some/folder` to give a test run a session of its own. The README screenshots in `docs/` were made this way.
