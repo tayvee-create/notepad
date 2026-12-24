@@ -21,7 +21,8 @@ The iPad and iPhone app is a first, basic version, not released yet. How each fe
 | Line Up Tables | Done | Core | Core | Display only: the text never changes |
 | Notes list with first lines | Done | Done | Done | iPhone: the opening screen |
 | Search all notes | Done | Done | Done | Ignores capitals and accents |
-| Rename, duplicate, delete a note | Done | Core | Core | |
+| Delete a note | Done | Done | Done | Mac: right-click, to the Trash. iOS: swipe left, to Recently Deleted in Files |
+| Rename, duplicate a note | Done | Core | Core | |
 | Autosave, new notes named from first line | Done | Done | Done | iOS: always on |
 | Reload when another app changes a file | Done | Done | Done | Asks first if you have unsaved changes |
 | iCloud Drive notes folder | Done | Done | Done | iOS: you choose the folder once. Not yet tried on a real device with iCloud |

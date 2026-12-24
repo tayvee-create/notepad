@@ -24,17 +24,22 @@ struct NotesList: View {
         List(selection: selection) {
             if !searching, !notebook.unsaved.isEmpty {
                 Section("Not saved yet") {
-                    ForEach(notebook.unsaved) { note in UnsavedRow(note: note).tag(notebook.row(for: note)) }
+                    ForEach(notebook.unsaved) { note in 
+                        UnsavedRow(note: note).tag(notebook.row(for: note))
+                            .swipeToDelete { notebook.delete(note) }
+                    }
                 }
             }
             Section {
                 if searching {
                     ForEach(hits ?? []) { hit in
                         NoteRow(note: hit.note, match: hit.line, query: query).tag(notebook.row(for: hit.note.url))
+                            .swipeToDelete { notebook.delete(hit.note.url) }
                     }
                 } else {
                     ForEach(notes.notes.filter { note in !notebook.unsaved.contains { $0.url?.standardizedFileURL == note.url.standardizedFileURL } }) { note in
                         NoteRow(note: note, match: nil, query: "").tag(notebook.row(for: note.url))
+                            .swipeToDelete { notebook.delete(note.url) }
                     }
                 }
             }
@@ -46,6 +51,8 @@ struct NotesList: View {
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .refreshable { notes.reload() }
+        .alert(deleteTitle, isPresented: Binding(get: { notebook.deleteQuestion != nil }, set: { if !$0 { notebook.deleteQuestion = nil } }),
+               presenting: notebook.deleteQuestion) { deleteAnswers($0) } message: { Text(deleteDetail($0)) }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -67,6 +74,35 @@ struct NotesList: View {
         }
     }
 
+    // MARK: Questions about deleting
+
+    private var deleteTitle: String {
+        guard let question = notebook.deleteQuestion else { return "" }
+        if case .failed = question.reason { return "“\(question.note.title)” couldn't be deleted" }
+        return "Delete “\(question.note.title)”?"
+    }
+
+    private func deleteDetail(_ question: Notebook.DeleteQuestion) -> String {
+        switch question.reason {
+        case .unsavedText: return "It has text that hasn't been saved to a file. That text can't be recovered."
+        case .noTrash: return "This folder has no Recently Deleted, so the note can't be recovered."
+        case .failed(let why): return why
+        }
+    }
+
+    @ViewBuilder private func deleteAnswers(_ question: Notebook.DeleteQuestion) -> some View {
+        switch question.reason {
+        case .unsavedText:
+            Button("Delete", role: .destructive) { notebook.delete(question.note, losingText: true) }
+            Button("Cancel", role: .cancel) {}
+        case .noTrash:
+            Button("Delete", role: .destructive) { notebook.delete(question.note, losingText: true, permanently: true) }
+            Button("Cancel", role: .cancel) {}
+        case .failed:
+            Button("OK", role: .cancel) {}
+        }
+    }
+
     private struct SearchKey: Equatable { let query: String, notes: [Note] }
 
     @ViewBuilder private var emptyMessage: some View {
@@ -78,6 +114,16 @@ struct NotesList: View {
                 Text("No notes here yet.\nTap the pencil to write one.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
             }
+        }
+    }
+}
+
+private extension View {
+    /// Swipe left for Delete, or all the way to delete at once. Tinted red rather than given the
+    /// destructive role, which would take the row away before the note has really gone.
+    func swipeToDelete(_ delete: @escaping () -> Void) -> some View {
+        swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(action: delete) { Label("Delete", systemImage: "trash") }.tint(.red)
         }
     }
 }

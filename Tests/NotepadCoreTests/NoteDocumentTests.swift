@@ -49,6 +49,44 @@ import Testing
         #expect(drafts.all().isEmpty)
     }
 
+    @Test func aDeletedNoteStaysDeleted() async throws {
+        let note = try await open("a.txt", Data("a".utf8))
+        try Data("b".utf8).write(to: folder.appendingPathComponent("b.txt"))
+        note.textChanged("a, with more")
+        note.keepDraft(wait: true)
+        try await note.delete(permanently: true)
+        note.textChanged("typed too late")
+        await note.save()
+        note.keepDraft(wait: true)
+        await note.checkForOutsideChange()
+        #expect(names == ["b.txt"])
+        #expect(!note.isEdited)
+        #expect(drafts.all().isEmpty)
+    }
+
+    @Test func deletingANoteThatHasGoneIsFine() async throws {
+        let note = try await open("a.txt", Data("a".utf8))
+        try FileManager.default.removeItem(at: note.url!)
+        try await note.delete()
+        #expect(names.isEmpty)
+    }
+
+    @Test func aNoteThatCannotBeDeletedIsKept() async throws {
+        let note = try await open("a.txt", Data("a".utf8))
+        note.textChanged("precious")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        await #expect(throws: (any Error).self) { try await note.delete(permanently: true) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        await note.save()
+        #expect(disk("a.txt") == Data("precious".utf8))
+    }
+
+    @Test func deletingANoteOnlyInTheCloudTakesItsPlaceholder() throws {
+        try Data().write(to: folder.appendingPathComponent(".a.txt.icloud"))
+        try NoteFiles.delete(folder.appendingPathComponent("a.txt"), permanently: true)
+        #expect(names.isEmpty)
+    }
+
     @Test func openingWritesNothing() async throws {
         let note = try await open("a.txt", Data("a".utf8))
         let before = try FileManager.default.attributesOfItem(atPath: note.url!.path)[.systemFileNumber] as? Int

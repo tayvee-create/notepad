@@ -111,6 +111,13 @@ import NotepadCore
         }
     }
 
+    /// Takes a note just deleted off the list at once, without waiting for the next listing.
+    func removed(_ url: URL) {
+        generation += 1                     // a listing under way may still have it
+        notes.removeAll { $0.url.standardizedFileURL == url.standardizedFileURL }
+        setNeedsReload()
+    }
+
     func search(_ query: String) async -> [SearchHit] {
         await withCheckedContinuation { c in library.search(query, in: notes) { c.resume(returning: $0) } }
     }

@@ -244,6 +244,26 @@ import Foundation
         }
     }
 
+    /// Deletes the note's file (see `NoteFiles.delete`) and any unsaved text. After that the note is
+    /// finished with, so a save that was on its way can't bring the file back. If it throws, the
+    /// note is as it was.
+    public func delete(permanently: Bool = false) async throws {
+        var failure: Error?
+        await inOrder {
+            do {
+                if let url = self.url {
+                    let presenter = self.presenter
+                    try await self.offMain {
+                        try NoteFiles.delete(url, permanently: permanently, coordinator: NSFileCoordinator(filePresenter: presenter))
+                    }
+                }
+                self.state = .failed("This note was deleted.")
+                self.settled()
+            } catch { failure = error }
+        }
+        if let failure { throw failure }
+    }
+
     // MARK: Changes made elsewhere
 
     /// Another app or device moved or renamed the file: stay with it.

@@ -96,6 +96,7 @@ A first, basic version is in `Apps/iOS`. It isn't on the App Store yet: to try i
 
 - Choose your notes folder once, such as iCloud Drive › Notepad, to share notes with your Mac
 - Notes list with name, date and first lines, newest first, and search across every note. Notes that are only in iCloud are listed straight away and downloaded
+- Swipe a note left to delete it. It goes to Recently Deleted in the Files app, with your latest changes; if something couldn't be recovered from there, it asks first
 - iPhone: switch between the text and the preview. iPad: notes, text and preview side by side; the eye button hides the preview
 - The same Markdown and HTML preview as the Mac, with page scripts off; links other than web and email links ask first
 - Saves by itself 2 seconds after you stop typing, when you leave a note and when you leave the app. Until then your text is also kept on the device, so it survives the app being closed

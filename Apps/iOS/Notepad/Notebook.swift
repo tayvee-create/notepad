@@ -108,6 +108,48 @@ import SwiftUI
         }
     }
 
+    // MARK: Deleting
+
+    /// Asked only when deleting would lose something for good.
+    struct DeleteQuestion {
+        enum Reason { case unsavedText, noTrash, failed(String) }
+        let note: NoteDocument, reason: Reason
+    }
+    @Published var deleteQuestion: DeleteQuestion?
+
+    func delete(_ url: URL) {
+        let open = ([current].compactMap { $0 } + unsaved).first { $0.url?.standardizedFileURL == url.standardizedFileURL }
+        if let open { return delete(open) }
+        let note = NoteDocument(url: url, folder: notes.url, drafts: drafts)
+        note.presenter = notes.presenter
+        delete(note)
+    }
+
+    /// Unsaved text is saved first, so what goes to Recently Deleted is the latest version.
+    func delete(_ note: NoteDocument, losingText: Bool = false, permanently: Bool = false) {
+        note.cancelLoading()
+        Task {
+            if !losingText {
+                await note.save()
+                if note.isEdited, !note.isBlankNew {
+                    deleteQuestion = DeleteQuestion(note: note, reason: .unsavedText)
+                    return
+                }
+            }
+            do {
+                try await note.delete(permanently: permanently)
+                unsaved.removeAll { $0 === note }
+                if note === current { selection = nil }
+                rows[note.id] = nil
+                if let url = note.url { notes.removed(url) }
+            } catch CocoaError.featureUnsupported {
+                deleteQuestion = DeleteQuestion(note: note, reason: .noTrash)
+            } catch {
+                deleteQuestion = DeleteQuestion(note: note, reason: .failed(error.localizedDescription))
+            }
+        }
+    }
+
     // MARK: Changes made elsewhere
 
     private func watch(_ note: NoteDocument) {

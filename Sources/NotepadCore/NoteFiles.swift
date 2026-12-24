@@ -16,8 +16,11 @@ public enum NoteFiles {
 
     /// Whether there's a file at this address, counting one that's only in iCloud so far.
     private static func isTaken(_ url: URL) -> Bool {
-        let placeholder = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
-        return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholder.path)
+        FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholder(for: url).path)
+    }
+
+    private static func placeholder(for url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
     }
 
     /// Older systems stand a hidden ".House.txt.icloud" in for a file that's only in iCloud:
@@ -64,6 +67,23 @@ public enum NoteFiles {
                     try FileManager.default.moveItem(at: from, to: to)
                 }
             } catch { failure = error }
+        }
+        if let error = coordError ?? failure { throw error }
+    }
+
+    /// Moves a file to the Trash (Recently Deleted on iOS), or erases it if `permanently`. Throws
+    /// `CocoaError.featureUnsupported` where there's no Trash. Already gone counts as done.
+    public static func delete(_ url: URL, permanently: Bool = false,
+                              coordinator: NSFileCoordinator = NSFileCoordinator()) throws {
+        let fm = FileManager.default
+        let target = !fm.fileExists(atPath: url.path) && fm.fileExists(atPath: placeholder(for: url).path) ? placeholder(for: url) : url
+        guard fm.fileExists(atPath: target.path) else { return }
+        // trashItem does its own file coordination: inside ours, each would wait for the other for ever.
+        guard permanently else { return try fm.trashItem(at: target, resultingItemURL: nil) }
+        var failure: Error?
+        var coordError: NSError?
+        coordinator.coordinate(writingItemAt: target, options: .forDeleting, error: &coordError) { url in
+            do { try fm.removeItem(at: url) } catch { failure = error }
         }
         if let error = coordError ?? failure { throw error }
     }
