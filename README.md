@@ -5,6 +5,7 @@ A simple, Windows-style Notepad for macOS: plain text, Courier New, word wrap, t
 - **Markdown and HTML viewer**: a live, formatted preview beside the text (⇧⌘V)
 - **Formatting toolbar**: bold, italic, headings, lists and checklists in one click, written as Markdown; **Copy as Rich Text** pastes it formatted into Mail, Pages or Word
 - **Line Up Tables**: see Markdown tables in neat columns while you build them, without changing the text
+- **Dictate**: click the microphone and speak, using the Mac's own dictation
 - **Tabs that come back**: every tab, unsaved text included, reopens at launch
 - **Notes sidebar**: your notes as cards with name, date and first lines; **search every note** (⇧⌘F), and right-click to rename, duplicate or trash
 - **iCloud Drive folder**, **autosave** (new notes are saved and named for you), and **live reload** when other apps change a file
@@ -56,6 +57,7 @@ The app is built to `build/Notepad.app` (compile cache in `~/Library/Caches/Note
 - Formatting toolbar (the Aa button next to the window buttons, View > Formatting Toolbar, or ⌥⌘T; remembered) and the Format menu: they type the Markdown for you, one undo step each, and pressing one again takes it off. Bold ⌘B, Italic ⌘I, Strikethrough ⇧⌘X, Code ⇧⌘K, Link ⌘K (the address is selected, ready to type over), Heading 1–3 ⌘1–⌘3, Body Text ⌥⌘0, Bulleted List ⇧⌘8, Numbered List ⇧⌘7, Checklist ⇧⌘9, Tick or Untick ⇧⌘U, Quote ⌘'. Heading, list and quote commands work on every selected line
 - Line Up Tables (the table button on the toolbar, View > Line Up Tables, or ⌥⌘A; remembered): shows Markdown tables with their columns lined up, adjusting as you type. Display only: no spaces are added, so the file and anything you copy stay as typed, and switching it off shows the table as it was. `:---:` and `---:` columns are centred and right-aligned
 - Edit > Copy as Rich Text (⇧⌘C, also on the toolbar): copies the selection, or the whole note, formatted, so it pastes with headings, bold and real lists into Mail, Pages, Word or Messages (plain-text apps get the Markdown)
+- Dictate (the microphone button at the end of the toolbar, or Edit > Start Dictation): speak and your words are typed at the cursor. The button stays pressed in, with an orange light beside it, until you click it again, press Esc or macOS stops. It's the Mac's own dictation, set up in System Settings > Keyboard; Notepad never handles the audio
 - Plain text only, Courier New 13pt by default (Format > Font… to change; saved in preferences and kept between launches)
 - App icon drawn by `Icon/make-icon.swift` (run `swift Icon/make-icon.swift && iconutil -c icns Icon/Notepad.iconset -o Icon/Notepad.icns` to redraw)
 - View > Appearance: Auto (Match System, the default; switches when the Mac does), Light or Dark, for the whole app; remembered

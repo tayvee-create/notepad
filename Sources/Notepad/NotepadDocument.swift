@@ -629,6 +629,20 @@ final class NotepadDocument: NSDocument, NSTextViewDelegate, NSTextStorageDelega
         updateFormatButton()
     }
 
+    // MARK: Dictation
+
+    /// Starts dictating at the cursor, or stops.
+    @objc func dictate(_ sender: Any?) {
+        guard let tv = textView, let window = tv.window else { return }
+        if !Dictation.shared.isOn { window.makeKeyAndOrderFront(nil) }
+        if !Dictation.shared.toggle(in: tv, from: sender) { NSSound.beep() }
+        // The click has already flipped the button. If macOS didn't start (say, dictation is
+        // switched off in System Settings), put it back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.updateDictationButton() }
+    }
+
+    func updateDictationButton() { formatBar?.updateDictationButton() }
+
     // MARK: Lining up tables
 
     /// Shows Markdown tables with their columns lined up, or as typed again. Display only.
@@ -1314,6 +1328,32 @@ final class FormatBar: NSView {
         return b
     }()
 
+    /// Stays pressed in while macOS is dictating, with an orange light beside it.
+    private let dictateButton: NSButton = {
+        let b = FormatBar.button(symbol: "mic", tip: "Dictate: speak and macOS types it. Click again (or press Esc) to stop",
+                                 action: #selector(NotepadDocument.dictate(_:)))
+        b.setButtonType(.pushOnPushOff)
+        b.bezelStyle = .accessoryBar
+        return b
+    }()
+    private let dictateLight: NSView = {
+        let light = NSBox()
+        light.boxType = .custom
+        light.borderWidth = 0
+        light.cornerRadius = 4
+        light.fillColor = .systemOrange
+        light.toolTip = "Dictating"
+        light.translatesAutoresizingMaskIntoConstraints = false
+        light.widthAnchor.constraint(equalToConstant: 8).isActive = true
+        light.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        return light
+    }()
+
+    func updateDictationButton() {
+        dictateButton.state = Dictation.shared.isOn ? .on : .off
+        dictateLight.isHidden = !Dictation.shared.isOn
+    }
+
     func updateAlignButton() { alignButton.state = Settings.alignTables ? .on : .off }
 
     private static func button(symbol: String? = nil, text: String? = nil, tip: String,
@@ -1374,8 +1414,12 @@ final class FormatBar: NSView {
             Self.divider(),
             Self.button(symbol: "doc.on.clipboard", tip: "Copy as Rich Text, for Mail, Pages or Word (⇧⌘C)",
                         action: #selector(NotepadDocument.copyAsRichText(_:))),
+            Self.divider(),
+            dictateButton,
+            dictateLight,
         ]
         updateAlignButton()
+        updateDictationButton()
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.spacing = 2
